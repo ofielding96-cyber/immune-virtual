@@ -189,6 +189,19 @@ export function stateAt(run, t) {
 // The guided expedition follows ONE infection: an unvaccinated person's skin wound becomes infected by a toxin-producing
 // bacterium. Each stop shows the tracker at a day of that story (vaccination and treatment stops switch scenario).
 export const STORY = { scenario: 'first' };
+/** moments of the story shown by the tracker at each stop (stop → stage in content/stops.js TRACKER_STAGE).
+ *  day: day of the infection (bacterial story); vday: the same moment in the viral story; scenario overrides the story. */
+export const STAGES = [
+  { id: 'exposure', name: 'Exposure', day: 0, vday: 0, desc: 'Pathogens are on the skin and in the air. The non-specific defences keep most of them out.' },
+  { id: 'entry', name: 'Entry', day: 0.15, vday: 0.15, desc: 'A few pathogens get past the barriers (here, through a cut).' },
+  { id: 'multiply', name: 'Multiplying', day: 2.2, vday: 1.6, desc: 'Bacteria divide rapidly in the tissue fluid; viruses replicate inside cells. There are no symptoms yet.' },
+  { id: 'phagocytes', name: 'Phagocytes arrive', day: 3, vday: 2.2, desc: 'White blood cells leave the capillaries and engulf pathogens. This response is fast but cannot keep up with rapid division.' },
+  { id: 'symptoms', name: 'Symptoms', day: 4.8, vday: 3, desc: 'Damage by toxins (bacteria) or by viruses bursting out of cells causes symptoms. The number of pathogens is near its peak.' },
+  { id: 'antibodies', name: 'Antibodies', day: 10, vday: 7, desc: 'Lymphocytes that match the antigen have multiplied and make antibodies. The number of pathogens falls.' },
+  { id: 'memory', name: 'Recovery and memory', day: 20, vday: 16, desc: 'The pathogens have been destroyed. Memory cells remain: a second infection would be met by a faster, bigger response.' },
+  { id: 'treatment', name: 'Treatment', day: 4.5, vday: 4.5, scenario: 'antibiotic', vscenario: 'viral_ab', desc: 'An antibiotic kills susceptible bacteria – but has no effect on viruses.' }
+];
+export const stageById = (id) => STAGES.find(s => s.id === id);
 
 // ------------------------------------------------------------------------------------------------ immune response curves
 /** primary response to a vaccine dose at day 0 followed by a second dose (or exposure) at `second` days. */

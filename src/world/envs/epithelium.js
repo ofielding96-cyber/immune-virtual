@@ -157,8 +157,8 @@ export function buildEpithelium(ctx) {
   env.mucusSpeed = () => mucusV;
   env.onEnterVp = (id) => { env.set('cilia', true); env.set('smoke', id === 'e_smoke'); };
   env.vps = {
-    e_cilia: vp([10, 6, 50], [0, 1, 0]),
-    e_clear: vp([34, 34, 62], [-4, 2, 0])
+    ep_cilia: vp([10, 6, 50], [0, 1, 0]),
+    ep_clear: vp([34, 34, 62], [-4, 2, 0])
   };
   env.anchors = {
     cilia: V(6, 4.5, Z1 + 0.5), goblet: V(gob[Math.floor(gob.length / 2)].x, 0.5, gob[Math.floor(gob.length / 2)].z), mucus: V(-14, 11.5, Z1), sol: V(-24, 3, Z1 + 0.5),

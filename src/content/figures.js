@@ -1,5 +1,5 @@
 // Static figures (SVG / HTML strings) for questions and the data lab. Pure functions – no DOM – so they can be tested in Node.
-import { steady, INTENSITIES, yeastCO2, simulateSession, AIR } from '../sim/respiration.js';
+import { runScenario, primarySecondary, outbreakTrials, resistanceSelection, clinicalTrial } from '../sim/infection.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -39,36 +39,41 @@ export function tableHTML(head, rows, caption) {
   return `<table class="data">${caption ? `<caption>${esc(caption)}</caption>` : ''}<thead><tr>${head.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
-// ------------------------------------------------------------------------------------------------ respiration data
-// Every figure is generated from the shared model (sim/respiration.js), so questions, investigations and the lab agree.
-// All participant data are SIMULATED for a fictional participant.
-
-/** steady-state readings at each exercise intensity (rounded) */
-export function exerciseData() {
-  return ['rest', 'light', 'moderate', 'vigorous'].map(id => { const s = steady(INTENSITIES[id].w); return { id, name: INTENSITIES[id].name, hr: Math.round(s.hr), br: Math.round(s.br), tv: +s.tv.toFixed(1), ve: +(s.br * s.tv).toFixed(1) }; });
+// ------------------------------------------------------------------------------------------------ infection data
+// Every figure is generated from the shared model (sim/infection.js), so questions, investigations, the tracker and the
+// scenes agree. All values are SIMULATED (relative units 0–100 unless stated) for a fictional patient or population.
+const r1 = (x) => Math.round(x * 10) / 10;
+/** pathogen and antibody levels (relative units) during a first bacterial infection, sampled daily */
+export function infectionSeries(id = 'first', days = 24) {
+  const run = runScenario(id), out = { pathogen: [], antibody: [], symptoms: [] };
+  run.t.forEach((t, i) => { if (t <= days + 1e-9 && Math.abs(t - Math.round(t)) < 1e-6) { out.pathogen.push([t, r1(run.pathogen[i])]); out.antibody.push([t, r1(run.antibody[i])]); out.symptoms.push([t, r1(run.symptoms[i])]); } });
+  return out;
 }
-export const EXERCISE_TABLE_HTML = () => tableHTML(['Activity', 'Heart rate (beats/min)', 'Breathing rate (breaths/min)', 'Breath volume (dm³)'],
-  exerciseData().map(r => [r.name, r.hr, r.br, r.tv]), 'Simulated data for one fictional participant (steady state)');
-
-/** CO2 collected by yeast in 10 minutes at each temperature (5 % glucose): the model's mean values to 1 d.p. */
-export const YEAST_TEMPS = [10, 20, 30, 35, 40, 50];
-export const yeastData = () => YEAST_TEMPS.map(T => ({ T, co2: +yeastCO2(T, 5).toFixed(1) }));
-export const YEAST_TABLE_HTML = () => tableHTML(['Temperature (°C)', 'Volume of CO₂ in 10 minutes (cm³)'], yeastData().map(r => [r.T, r.co2]), 'Yeast fermentation model (mean values)');
-
-/** inhaled vs exhaled air composition */
-export const AIR_TABLE_HTML = () => tableHTML(['Gas', 'Inhaled air (%)', 'Exhaled air (%)'],
-  [['Oxygen', AIR.inhaled.o2, AIR.exhaled.o2], ['Carbon dioxide', AIR.inhaled.co2, AIR.exhaled.co2], ['Nitrogen (and other gases)', 79, 80]], 'Approximate composition of dry air');
-export const AIR_BAR_SVG = () => barChartSVG({ title: 'Oxygen and carbon dioxide in inhaled and exhaled air', yLabel: 'Percentage of the air (%)', yMax: 25, yStep: 5,
-  groups: [{ label: 'Oxygen', values: [AIR.inhaled.o2, AIR.exhaled.o2] }, { label: 'Carbon dioxide', values: [AIR.inhaled.co2, AIR.exhaled.co2] }],
-  series: [{ name: 'Inhaled air', colour: '#338ced' }, { name: 'Exhaled air', colour: '#e76624', pattern: 'hatch' }] });
-
-/** 1 min rest, 5 min vigorous, 15 min recovery: the lactic acid curve used in the exam */
-export function lactateSeries() {
-  const s = simulateSession([{ w: 0, min: 1 }, { w: 0.85, min: 5 }, { w: 0, min: 15 }]);
-  return s.filter((_, i) => i % 2 === 1).map(p => [p.t, +p.lactate.toFixed(2)]);
+export const INFECTION_SVG = (id = 'first') => { const s = infectionSeries(id); return lineChartSVG({ title: 'A first bacterial infection (simulated)', xMax: 24, xStep: 4, yMax: 100, yStep: 20, markers: false,
+  xLabel: 'Time after infection / days', yLabel: 'Relative level (0–100)', series: [{ name: 'Bacteria', ...LINE2[1], points: s.pathogen }, { name: 'Antibody', ...LINE2[0], points: s.antibody }] }); };
+/** primary and secondary antibody response: dose at day 0, same antigen again at day 28 */
+export function responseData() {
+  const ps = primarySecondary({ second: 28, days: 56 });
+  return { ...ps, points: ps.t.map((t, i) => [t, r1(ps.antibody[i])]).filter(([t]) => Math.abs(t * 2 - Math.round(t * 2)) < 1e-6) };
 }
-export const LACTATE_SVG = () => lineChartSVG({ title: 'Lactic acid in the blood (simulated)', series: [{ name: 'Lactic acid', colour: '#e76624', points: lactateSeries() }],
-  xMax: 21, xStep: 3, yMax: 5, yStep: 1, yLabel: 'Lactic acid (mmol/dm³)', xLabel: 'Time / minutes (exercise from 1 to 6 min)' });
+export const RESPONSE_SVG = () => { const d = responseData(); return lineChartSVG({ title: 'Antibody concentration after two exposures to the same antigen (simulated)', xMax: 56, xStep: 7, yMax: 70, yStep: 10,
+  xLabel: 'Time / days (first exposure at day 0, second at day 28)', yLabel: 'Antibody (relative units)', series: [{ name: 'Antibody', ...LINE2[0], points: d.points }] }); };
+/** outbreak model: mean percentage of a 400-person town infected at each vaccination coverage (5 seeded runs each) */
+export const COVERAGES = [0, 30, 50, 70, 80, 90];
+export const outbreakData = () => COVERAGES.map(c => { const r = outbreakTrials({ coverage: c / 100 }); return { coverage: c, infected: Math.round(r.meanAttack * 100), peak: Math.round(r.meanPeak) }; });
+export const OUTBREAK_TABLE_HTML = () => tableHTML(['Percentage vaccinated', 'Percentage of the town infected', 'Most people ill at once'], outbreakData().map(r => [r.coverage, r.infected, r.peak]),
+  'Simulated outbreak in a town of 400 people (mean of 5 runs; vaccine 90 % effective)');
+/** natural selection of resistant bacteria while an antibiotic is present */
+export const resistanceData = (antibiotic = true) => resistanceSelection({ generations: 6, antibiotic }).map(r => ({ gen: r.gen, pct: r.pctResistant, resistant: r.resistant, susceptible: r.susceptible }));
+export const RESIST_TABLE_HTML = () => tableHTML(['Generation', 'Susceptible bacteria', 'Resistant bacteria', 'Percentage resistant'], resistanceData().map(r => [r.gen, r.susceptible, r.resistant, r.pct]),
+  'Simulated population of 10 000 bacteria exposed to an antibiotic each generation');
+/** a fictional double-blind trial of Drug X */
+export const trialData = () => clinicalTrial({});
+export const TRIAL_TABLE_HTML = () => { const d = trialData(); return tableHTML(['Group', 'Number of patients', 'Recovered within 7 days', 'Percentage recovered', 'Side effects reported'],
+  d.groups.map(g => [g.name, g.n, g.recovered, g.pct, g.adverse]), 'Fictional double-blind, randomised trial of Drug X (simulated data)'); };
+/** bacterial growth: one bacterium dividing every 20 minutes (the Biology-only calculation, 4.1.1.6) */
+export const growthData = (gen = 20, hours = 3) => Array.from({ length: hours * 60 / gen + 1 }, (_, k) => ({ min: k * gen, n: 2 ** k }));
+export const GROWTH_TABLE_HTML = () => tableHTML(['Time (minutes)', 'Number of bacteria'], growthData(20, 2).map(r => [r.min, r.n]), 'One bacterium dividing every 20 minutes, with unlimited nutrients');
 
 /** Feedback-on / feedback-off line colours (validated for colour-vision deficiency on the dark panel surface); off is also dashed. */
 export const LINE2 = [{ colour: '#338ced', dash: '' }, { colour: '#e76624', dash: '6 4' }];
