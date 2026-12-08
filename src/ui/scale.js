@@ -3,8 +3,8 @@ import { h, openModal, toast } from './dom.js';
 import { MiniViewer } from './viewer3d.js';
 import { SCALE_MAP } from '../content/stops.js';
 import { membraneMat, bioMat } from '../world/materials.js';
-import { V, COL, blobGeo, mitochondrion, redBloodCellGeo } from '../world/parts.js';
-import { curve, tubeMesh, subGeo, subMat } from '../world/kit.js';
+import { V, blobGeo, redBloodCellGeo, bacterium, rng } from '../world/parts.js';
+import { neutrophil, lymphocyte, antibodyGeo, antibodyMat, antigenGeo, antigenMat, PATHOGEN_COL, surfacePointsSphere, orientTo } from '../world/lib/immune.js';
 import { t } from '../i18n/strings.js';
 
 /**
@@ -18,29 +18,32 @@ import { t } from '../i18n/strings.js';
  *  - the "Compare sizes" ladder (powers of ten) and the specimen inspector.
  */
 export const LEVELS = {
-  room: { name: 'Room (human scale)', short: 'Room', dims: 'People ≈ 1.7 m tall; an exercise bike ≈ 1.1 m high.', text: 'Normal human scale: metres and centimetres.' },
-  body: { name: 'Whole body', short: 'Body', dims: 'Each lung ≈ 25 cm tall; trachea ≈ 11 cm long and ≈ 2 cm wide.', text: 'Organs and organ systems.' },
-  organ: { name: 'Organ level', short: 'Organ', dims: 'Bronchi ≈ 1–1.5 cm wide; heart ≈ 12 cm long.', text: 'The lungs, airways and heart.' },
-  tissue: { name: 'Tissue level', short: 'Tissue', dims: 'An alveolus ≈ 0.2–0.25 mm across; terminal bronchiole ≈ 0.5 mm wide; muscle fibre ≈ 50 µm wide.', text: 'Alveoli, capillaries and muscle fibres.' },
-  cell: { name: 'Cell level', short: 'Cell', dims: 'Red blood cell ≈ 7.5 µm; capillary ≈ 5–10 µm wide; air–blood barrier ≈ 0.5 µm thick; yeast cell ≈ 5 µm.', text: 'Cells, seen from outside or inside.' },
-  organelle: { name: 'Organelle level', short: 'Organelle', dims: 'Mitochondrion ≈ 1–2 µm long; cristae ≈ 20–30 nm wide.', text: 'Structures inside cells, near the limit of a light microscope.' },
-  molecular: { name: 'Molecular level', short: 'Molecular', dims: 'Oxygen molecule ≈ 0.3 nm · carbon dioxide ≈ 0.4 nm · glucose ≈ 0.9 nm · haemoglobin ≈ 5.5 nm.', text: 'Molecules and membranes, far beyond the resolution of a light microscope.' }
+  room: { name: 'Room (human scale)', short: 'Room', dims: 'People ≈ 1.7 m tall; a lab bench ≈ 0.9 m high; a Petri dish ≈ 9 cm across.', text: 'Normal human scale: metres and centimetres.' },
+  body: { name: 'Whole body', short: 'Body', dims: 'Skin ≈ 1.8 m² in area; stomach ≈ 25 cm long; trachea ≈ 2 cm wide.', text: 'Organs and organ systems.' },
+  organ: { name: 'Organ level', short: 'Organ', dims: 'Stomach ≈ 25 cm long; a tomato leaf ≈ 10–20 cm long.', text: 'Whole organs, such as the stomach or a leaf.' },
+  tissue: { name: 'Tissue level', short: 'Tissue', dims: 'Epidermis ≈ 0.1 mm thick; a skin cell ≈ 30 µm across; capillary ≈ 5–10 µm wide.', text: 'Layers of cells, such as the skin.' },
+  cell: { name: 'Cell level', short: 'Cell', dims: 'Phagocyte (neutrophil) ≈ 12 µm; lymphocyte ≈ 7–10 µm; red blood cell ≈ 7.5 µm; bacterium ≈ 1–5 µm.', text: 'Cells and pathogens, visible with a light microscope.' },
+  organelle: { name: 'Organelle level', short: 'Organelle', dims: 'Lysosome ≈ 0.1–1 µm; most viruses ≈ 20–300 nm.', text: 'Structures inside cells, and viruses: smaller than a light microscope can resolve.' },
+  molecular: { name: 'Molecular level', short: 'Molecular', dims: 'Antibody ≈ 10–15 nm across; antigen proteins ≈ 5–10 nm; hCG ≈ 5 nm.', text: 'Single protein molecules such as antibodies and antigens.' }
 };
 const ORDER = ['room', 'body', 'organ', 'tissue', 'cell', 'organelle', 'molecular'];
 
 // what is real and what is illustrative at each stop
 const NOTES = {
-  torso: 'ILLUSTRATIVE body model: organ positions realistic, shapes simplified; breathing movements exaggerated in Checkpoint 2.',
-  airways: 'ILLUSTRATIVE: only the first ten of about 23 generations of branching are shown; lengths shortened.',
-  epithelium: 'Calibrated (1 unit = 1 µm). Cilia ≈ 6 µm long. Dust and bacteria shown at roughly real size.',
-  alveoli: 'Calibrated (1 unit = 10 µm). The capillary network is simplified; molecules hugely enlarged.',
-  barrier: 'ILLUSTRATIVE: layers drawn about 20× thicker than real; molecules are enlarged symbols and far fewer than in reality.',
-  circulation: 'ILLUSTRATIVE route diagram: heart, lungs and muscle not to scale; vessels greatly shortened.',
-  muscle: 'Calibrated (1 unit = 1 µm). Molecules are enlarged symbols.',
-  mito: 'ILLUSTRATIVE: a mitochondrion (≈ 2 µm long) greatly enlarged; molecules are symbols on schematic routes.',
-  molecules: 'Ball-and-stick models (1 unit = 0.1 nm): atoms drawn smaller than real so the bonds are visible.',
-  anaerobic: 'ILLUSTRATIVE: cells and molecules not to scale; molecules are enlarged symbols.',
-  lab: 'Real human scale (illustrative room). All readings are SIMULATED for a fictional participant.'
+  body: 'ILLUSTRATIVE body model: organ shapes simplified; microorganisms in the air drawn as glowing specks, hugely enlarged.',
+  st_acid: 'ILLUSTRATIVE close-up of the stomach: acid particles and bacteria are enlarged symbols.',
+  skin: 'Calibrated (1 unit = 1 µm) for the cells; bacteria at roughly real size. Layers simplified.',
+  epithelium: 'Calibrated (1 unit = 1 µm). Cilia ≈ 6 µm long; bacteria and dust at roughly real size.',
+  pathlab: 'Each pathogen model is magnified by a DIFFERENT amount (shown on its card): bacterium ×150 000, viruses ×2 000 000, fungus ×5000, protist ×40 000.',
+  infection: 'Calibrated (1 unit = 1 µm). Doubling is SPEEDED UP: a few seconds here stands for about 20 minutes. Toxin molecules are enlarged symbols.',
+  virus: 'Calibrated (1 unit = 10 nm). Replication is SPEEDED UP and far fewer copies are shown than in a real cell.',
+  phago: 'Calibrated (1 unit = 1 µm). The phagocyte is cut away so you can see inside; engulfing is speeded up.',
+  lymph: 'ILLUSTRATIVE: lymphocytes at roughly real size relative to each other, but a lymph node holds millions of cells. Antibodies are enlarged symbols. Graph uses SIMULATED data.',
+  antibody: 'ILLUSTRATIVE molecular view: antibody (≈ 12 nm) and antigen shapes are simplified; binding sites drawn as matching shapes to show specificity.',
+  population: 'SIMULATED town of a few hundred people: a model, not real data. Each person is a symbol, not to scale.',
+  medlab: 'Real human scale (illustrative lab). Bacteria in tanks and dishes are enlarged symbols; all results are SIMULATED.',
+  mab: 'ILLUSTRATIVE production line: cells enlarged about 10 000× and shown far fewer than in reality; test strip at real size.',
+  plant: 'Real human scale (illustrative garden). Aphids and leaf symptoms are slightly enlarged so they are easy to see.'
 };
 const SCREEN_MM_PER_PX = 25.4 / 96; // CSS pixel ≈ 0.26 mm
 
@@ -56,7 +59,7 @@ export function fmtLen(um) {
 
 export class ScaleHud {
   constructor(app) {
-    this.app = app; this.shown = null; this.subject = 'resp';
+    this.app = app; this.shown = null; this.subject = 'immune';
     this.steps = {};
     const stepRow = h('div', { class: 'scale-steps', role: 'group', 'aria-label': 'Biological scale: travel between levels' },
       h('span', { class: 'scale-title' }, 'Scale:'),
@@ -104,7 +107,7 @@ export class ScaleHud {
     this.pauseBtn.setAttribute('aria-pressed', String(w.bioPaused));
     this.pauseBtn.textContent = (w.bioPaused ? '▶ ' + t('scale.resume') : '⏸ ' + t('scale.pause')) + ' (B)';
     document.body.classList.toggle('bio-paused', w.bioPaused);
-    toast(w.bioPaused ? 'Biology paused: flowing blood, breathing and moving molecules are frozen. You can still move, look and click.' : 'Biology resumed.', 'info', 3500);
+    toast(w.bioPaused ? 'Biology paused: moving cells, pathogens and molecules are frozen. You can still move, look and click.' : 'Biology resumed.', 'info', 3500);
   }
 
   /** called each frame */
@@ -162,59 +165,60 @@ export class ScaleHud {
   openCompare() {
     const app = this.app; app.nav.exitLock();
     const ITEMS = [
-      { name: 'Lung (height)', um: 250000, range: '≈ 24–27 cm' },
-      { name: 'Trachea (width)', um: 20000, range: '≈ 1.5–2.5 cm' },
-      { name: 'Terminal bronchiole (width)', um: 500, range: '≈ 0.5 mm' },
-      { name: 'Alveolus', um: 220, range: '≈ 0.2–0.25 mm across' },
-      { name: 'Muscle fibre (width)', um: 50, range: '≈ 10–100 µm' },
+      { name: 'Person (height)', um: 1.7e6, range: '≈ 1.5–1.9 m' },
+      { name: 'Stomach (length)', um: 250000, range: '≈ 25 cm' },
+      { name: 'Mosquito (body length)', um: 5000, range: '≈ 3–6 mm' },
+      { name: 'Aphid', um: 2500, range: '≈ 1–4 mm' },
+      { name: 'Skin cell (surface)', um: 30, range: '≈ 25–40 µm' },
+      { name: 'Phagocyte (neutrophil)', um: 12, range: '≈ 10–14 µm' },
+      { name: 'Lymphocyte', um: 8, range: '≈ 7–10 µm' },
       { name: 'Red blood cell', um: 7.5, range: '7–8 µm' },
-      { name: 'Lung capillary (width)', um: 7, range: '≈ 5–10 µm' },
-      { name: 'Yeast cell', um: 5, range: '≈ 3–8 µm' },
-      { name: 'Mitochondrion (length)', um: 1.5, range: '≈ 1–2 µm' },
-      { name: 'Air–blood barrier (thickness)', um: 0.5, range: '≈ 0.2–0.6 µm' },
-      { name: 'Haemoglobin', um: 0.0055, range: '≈ 5.5 nm' },
-      { name: 'Glucose molecule', um: 0.0009, range: '≈ 0.9 nm' },
-      { name: 'Carbon dioxide molecule', um: 0.0004, range: '≈ 0.4 nm long' },
-      { name: 'Oxygen molecule', um: 0.0003, range: '≈ 0.3 nm' }
+      { name: 'Fungal hypha (width)', um: 5, range: '≈ 2–10 µm' },
+      { name: 'Bacterium (e.g. Salmonella)', um: 2, range: '≈ 1–5 µm long' },
+      { name: 'Tobacco mosaic virus (length)', um: 0.3, range: '300 nm' },
+      { name: 'HIV / measles virus', um: 0.12, range: '≈ 100–300 nm' },
+      { name: 'Antibody', um: 0.012, range: '≈ 10–15 nm' },
+      { name: 'hCG hormone molecule', um: 0.005, range: '≈ 5 nm' }
     ];
-    const W = 680, ROW = 24, HH = 40 + ITEMS.length * ROW, L = 210, R = 20, lo = -4, hi = 6;
+    const W = 680, ROW = 24, HH = 40 + ITEMS.length * ROW, L = 210, R = 20, lo = -3, hi = 7;
     const X = (um) => L + (Math.log10(um) - lo) / (hi - lo) * (W - L - R);
-    let s = `<svg viewBox="0 0 ${W} ${HH}" class="ladder" role="img" aria-label="Sizes on a powers-of-ten scale, from a lung (25 cm) to an oxygen molecule (0.3 nm).">`;
+    let s = `<svg viewBox="0 0 ${W} ${HH}" class="ladder" role="img" aria-label="Sizes on a powers-of-ten scale, from a person (1.7 m) to a hormone molecule (5 nm).">`;
     for (let e = lo; e <= hi; e++) s += `<line x1="${X(10 ** e)}" x2="${X(10 ** e)}" y1="20" y2="${HH - 6}" class="ch-grid"/><text x="${X(10 ** e)}" y="14" text-anchor="middle" class="ch-tick">${fmtLen(10 ** e)}</text>`;
     ITEMS.forEach((it, i) => { const y = 34 + i * ROW; s += `<text x="${L - 8}" y="${y + 4}" text-anchor="end" class="ch-tick">${it.name}</text><line x1="${L}" x2="${X(it.um)}" y1="${y}" y2="${y}" class="ladder-bar"/><circle cx="${X(it.um)}" cy="${y}" r="5" class="ladder-dot"><title>${it.name}: ${fmtLen(it.um)}</title></circle>`; });
     s += '</svg>';
-    const table = h('table', { class: 'compare small' }, h('thead', {}, h('tr', {}, h('th', {}, 'Structure'), h('th', {}, 'Typical size used'), h('th', {}, 'Range'), h('th', {}, 'Times smaller than a lung'))),
-      h('tbody', {}, ITEMS.map(it => h('tr', {}, h('td', {}, it.name), h('td', {}, fmtLen(it.um)), h('td', {}, it.range), h('td', {}, it.um === 250000 ? '–' : '≈ ' + Number((250000 / it.um).toPrecision(2)).toLocaleString('en-GB'))))));
+    const table = h('table', { class: 'compare small' }, h('thead', {}, h('tr', {}, h('th', {}, 'Structure'), h('th', {}, 'Typical size used'), h('th', {}, 'Range'), h('th', {}, 'Times smaller than a bacterium'))),
+      h('tbody', {}, ITEMS.map(it => h('tr', {}, h('td', {}, it.name), h('td', {}, fmtLen(it.um)), h('td', {}, it.range), h('td', {}, it.um <= 2 ? (it.um === 2 ? '–' : '≈ ' + Number((2 / it.um).toPrecision(2)).toLocaleString('en-GB')) : 'bigger')))));
     app.store.flag('compareUsed');
-    openModal({ title: 'Compare sizes: from lung to molecule', wide: true, content: h('div', {},
-      h('p', { class: 'muted small' }, 'Each vertical line is TEN TIMES bigger than the one to its left (a powers-of-ten, or logarithmic, scale). A normal scale cannot show a lung and an oxygen molecule together: the molecule would be nearly a billion times too small to see.'),
+    openModal({ title: 'Compare sizes: from person to molecule', wide: true, content: h('div', {},
+      h('p', { class: 'muted small' }, 'Each vertical line is TEN TIMES bigger than the one to its left (a powers-of-ten, or logarithmic, scale). A normal scale cannot show a person and an antibody together: the antibody would be over a hundred million times too small to see.'),
       h('div', { class: 'compare-svg', html: s }), table,
-      h('p', { class: 'small' }, h('strong', {}, 'Orders of magnitude: '), 'a red blood cell (≈ 7.5 µm) is about 15 times wider than the air–blood barrier is thick (≈ 0.5 µm), and the barrier is over a thousand times thicker than an oxygen molecule (≈ 0.3 nm). That thin barrier is why diffusion across it takes less than a second.')) });
+      h('p', { class: 'small' }, h('strong', {}, 'Orders of magnitude: '), 'a phagocyte (≈ 12 µm) is about 6 times longer than a bacterium (≈ 2 µm), so it can engulf it whole. A bacterium is about 10–20 times longer than most viruses (≈ 100 nm), which is why viruses cannot be seen with a light microscope. A virus is about 10 times bigger than an antibody (≈ 12 nm), so many antibodies can bind to one virus.')) });
   }
 }
 
 // ---------------- specimen inspector ----------------
 const fitTo = (g, size = 2) => { const b = new THREE.Box3().setFromObject(g), s = b.getSize(V()); const k = size / Math.max(s.x, s.y, s.z); g.scale.setScalar(k); g.position.sub(b.getCenter(V()).multiplyScalar(k)); const w = new THREE.Group(); w.add(g); return w; };
-export const SPECIMENS = {
-  lung: { name: 'Lung', um: 250000, build: () => fitTo(new THREE.Mesh(blobGeo(1, { seg: 48, amp: 0.05, sx: 0.55, sy: 1, sz: 0.5, seed: 4 }), bioMat({ color: 0xd88a8e, roughness: 0.7, mottle: 0.35, key: 'insp-lung' }))) },
-  alveolus: { name: 'Alveolus (cut open) with capillaries', um: 220, build: () => {
-    const g = new THREE.Group();
-    const shell = new THREE.SphereGeometry(1, 40, 28, 0, Math.PI * 2, 0.55, Math.PI - 0.55);
-    g.add(new THREE.Mesh(shell, bioMat({ color: 0xf0b4b0, roughness: 0.6, side: THREE.DoubleSide, key: 'insp-alv' })));
-    const capM = bioMat({ color: 0xb8202c, key: 'insp-cap' });
-    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; const pts = []; for (let k = 0; k <= 16; k++) { const th = 0.6 + k / 16 * (Math.PI - 1.2); pts.push(V(Math.sin(th) * Math.cos(a + k * 0.05) * 1.04, Math.cos(th) * 1.04, Math.sin(th) * Math.sin(a + k * 0.05) * 1.04)); } g.add(tubeMesh(curve(pts), 0.035, capM, 32, 8)); }
-    return fitTo(g);
-  } },
-  fibre: { name: 'Muscle fibre (section)', um: 50, build: () => { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 2.2, 32), bioMat({ color: 0xa83a46, roughness: 0.6, mottle: 0.3, key: 'insp-fib' })); c.rotation.z = Math.PI / 2; g.add(c); return fitTo(g); } },
-  rbc: { name: 'Red blood cell', um: 7.5, build: () => fitTo(new THREE.Mesh(redBloodCellGeo(1), bioMat({ color: 0xc62f2f, key: 'insp-rbc' }))) },
-  yeast: { name: 'Yeast cell', um: 5, build: () => fitTo(new THREE.Mesh(blobGeo(1, { seg: 32, amp: 0.04, sx: 0.85, sy: 1, sz: 0.85, seed: 7 }), membraneMat(0xe8d6a0, 0.8, 0.4, { key: 'insp-yeast' }))) },
-  mito: { name: 'Mitochondrion (cut open)', um: 1.5, build: () => fitTo(mitochondrion(4, 1, 3, { cut: true })) },
-  glucose: { name: 'Glucose molecule', um: 0.0009, build: () => fitTo(new THREE.Mesh(subGeo('glucose', 1), subMat('glucose'))) },
-  co2: { name: 'Carbon dioxide molecule', um: 0.0004, build: () => fitTo(new THREE.Mesh(subGeo('co2', 1), subMat('co2'))) },
-  o2: { name: 'Oxygen molecule', um: 0.0003, build: () => fitTo(new THREE.Mesh(subGeo('o2', 1), subMat('o2'))) }
+const studded = (core, R, kind, n, seed, s = 1) => {
+  const g = new THREE.Group(); g.add(core);
+  const pts = surfacePointsSphere(n, R, rng(seed));
+  const im = new THREE.InstancedMesh(antigenGeo(kind, s), antigenMat(kind), pts.length), M = new THREE.Matrix4();
+  pts.forEach((pp, i) => { orientTo(M, pp.p || pp, (pp.n || pp).clone().normalize(), 1); im.setMatrixAt(i, M); }); g.add(im);
+  return g;
 };
+export const SPECIMENS = {
+  skin: { name: 'Skin cell (flattened, outer layer)', um: 30, build: () => fitTo(new THREE.Mesh(blobGeo(1, { seg: 36, amp: 0.06, sx: 1, sy: 0.22, sz: 0.9, seed: 3 }), bioMat({ color: 0xe8c2a4, roughness: 0.7, mottle: 0.3, key: 'insp-skin' }))) },
+  phagocyte: { name: 'Phagocyte (white blood cell, cut open)', um: 12, build: () => { const n = neutrophil({ R: 6, granules: 90, clip: [new THREE.Plane(V(0, 0, -1), 0)] }); return fitTo(n.group || n); } },
+  lymphocyte: { name: 'Lymphocyte (white blood cell)', um: 8, build: () => { const l = lymphocyte({ R: 3.8, receptors: 40 }); return fitTo(l.group || l); } },
+  rbc: { name: 'Red blood cell', um: 7.5, build: () => fitTo(new THREE.Mesh(redBloodCellGeo(1), bioMat({ color: 0xc62f2f, key: 'insp-rbc' }))) },
+  protist: { name: 'Protist (malaria parasite, Plasmodium)', um: 5, build: () => fitTo(new THREE.Mesh(blobGeo(1, { seg: 32, amp: 0.1, sx: 1.6, sy: 0.7, sz: 0.7, seed: 11 }), bioMat({ color: PATHOGEN_COL.protist, roughness: 0.5, mottle: 0.3, key: 'insp-prot' }))) },
+  bacterium: { name: 'Bacterium (cut open)', um: 2, build: () => { const b = bacterium({ q: 0.6, ribosomes: 120 }); return fitTo(b.group || b); } },
+  virus: { name: 'Virus (with surface proteins)', um: 0.12, build: () => fitTo(studded(new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), bioMat({ color: PATHOGEN_COL.virus, roughness: 0.45, mottle: 0.2, key: 'insp-vir' })), 1, 'A', 60, 4, 1.1)) },
+  antibody: { name: 'Antibody (protein molecule)', um: 0.012, build: () => fitTo(new THREE.Mesh(antibodyGeo('A', 1), antibodyMat())) }
+};
+// the old name 'cell' (a body cell infected by a virus) maps to a generic tissue cell
+SPECIMENS.cell = { name: 'Body cell (airway lining)', um: 20, build: () => fitTo(new THREE.Mesh(blobGeo(1, { seg: 36, amp: 0.08, sx: 0.7, sy: 1.2, sz: 0.7, seed: 6 }), bioMat({ color: 0xe6a8b8, roughness: 0.6, mottle: 0.25, key: 'insp-cell' }))) };
 
-export function openInspector(app, preset = ['alveolus', 'rbc', 'mito']) {
+export function openInspector(app, preset = ['phagocyte', 'bacterium', 'virus']) {
   app.nav.exitLock();
   let mode = 'equal', chosen = preset.slice();
   const holder = h('div', { class: 'viewer insp-viewer' });
@@ -275,7 +279,7 @@ export function openInspector(app, preset = ['alveolus', 'rbc', 'mito']) {
     toast('Comparison saved to your journal (Specimen comparisons).', 'info', 3000);
   } }, 'Save comparison to journal');
   const m = openModal({ title: 'Specimen inspector', wide: true, content: h('div', {},
-    h('p', { class: 'small muted' }, 'These are illustrative 3D models (molecules shown as the same symbols used in the expedition). Rotate them, then switch between the two comparison modes. In relative-size mode most specimens become invisible next to the largest one – that is the point!'),
+    h('p', { class: 'small muted' }, 'These are illustrative 3D models (the same models used in the expedition). Rotate them, then switch between the two comparison modes. In relative-size mode most specimens become invisible next to the largest one – that is the point!'),
     modeSeg, picks, holder, cap, facts, h('div', { class: 'row' }, rec)), onClose: () => viewer && viewer.dispose() });
   try { viewer = new MiniViewer(holder, { distance: 8, reducedMotion: app.settings.get('reducedMotion') }); build(); }
   catch (e) { holder.append(h('p', {}, 'The 3D inspector could not start on this device. The table of sizes above still applies.')); }

@@ -194,7 +194,7 @@ export const STORY = { scenario: 'first' };
 export const STAGES = [
   { id: 'exposure', name: 'Exposure', day: 0, vday: 0, desc: 'Pathogens are on the skin and in the air. The non-specific defences keep most of them out.' },
   { id: 'entry', name: 'Entry', day: 0.15, vday: 0.15, desc: 'A few pathogens get past the barriers (here, through a cut).' },
-  { id: 'multiply', name: 'Multiplying', day: 2.2, vday: 1.6, desc: 'Bacteria divide rapidly in the tissue fluid; viruses replicate inside cells. There are no symptoms yet.' },
+  { id: 'multiply', name: 'Multiplying', day: 2.2, vday: 1.6, desc: 'Bacteria divide rapidly in the tissue fluid; viruses replicate inside cells. Symptoms are still mild: there are not yet enough pathogens to cause much damage.' },
   { id: 'phagocytes', name: 'Phagocytes arrive', day: 3, vday: 2.2, desc: 'White blood cells leave the capillaries and engulf pathogens. This response is fast but cannot keep up with rapid division.' },
   { id: 'symptoms', name: 'Symptoms', day: 4.8, vday: 3, desc: 'Damage by toxins (bacteria) or by viruses bursting out of cells causes symptoms. The number of pathogens is near its peak.' },
   { id: 'antibodies', name: 'Antibodies', day: 10, vday: 7, desc: 'Lymphocytes that match the antigen have multiplied and make antibodies. The number of pathogens falls.' },

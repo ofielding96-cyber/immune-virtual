@@ -25,10 +25,10 @@ function certificateHTML(d) {
   const badges = BADGES.filter(b => d.badges[b.id]);
   return `<div class="certificate">
     <p style="letter-spacing:.2em;text-transform:uppercase;margin:0">Certificate of completion</p>
-    <h1>Respiratory Expedition</h1><p style="margin-top:-8px">From Breath to ATP</p>
+    <h1>Immune Expedition</h1><p style="margin-top:-8px">Defenders of the Body</p>
     <p>This certifies that</p>
     <div class="name">${esc(d.name || 'Expedition scientist')}</div>
-    <p>has completed the ${esc(certificateReady(d).mode.name)} expedition on the ${esc(pathwayOf(d).name)} pathway – a virtual journey from a breath of air to the mitochondria,<br>investigating the breathing system, gas exchange in the alveoli, transport of gases, aerobic and anaerobic respiration and the response to exercise<br>(AQA GCSE Biology 8461 · 4.2.2.2 · 4.1.3.1 · 4.4.2.1 Aerobic and anaerobic respiration · 4.4.2.2 Response to exercise).</p>
+    <p>has completed the ${esc(certificateReady(d).mode.name)} expedition on the ${esc(pathwayOf(d).name)} pathway – a virtual journey from the skin to single antibody molecules,<br>following an infection, the immune response, vaccination, medicines and plant disease.<br>(AQA GCSE Biology 8461 · 4.2.2.2 · 4.1.3.1 · 4.4.2.1 Aerobic and anaerobic respiration · 4.4.2.2 Response to exercise).</p>
     <div class="badges-row">${badges.map(b => `<span>${esc(b.name)}</span>`).join('')}</div>
     <p style="margin-top:18px">Awarded ${date()}</p>
   </div>`;
@@ -46,7 +46,7 @@ export function reportHTML(app) {
   let html = cert.ready ? certificateHTML(d) : '';
   const tot = (k) => ['AO1', 'AO2', 'AO3'].reduce((a, x) => a + ao[x][k], 0);
   const cpTitle = (id) => { const c = CHECKPOINTS.find(x => x.id === id); return c ? `Checkpoint ${c.n}: ${c.title}` : id; };
-  html += `<h1>Respiratory Expedition – Field Journal Report</h1>
+  html += `<h1>Immune Expedition – Field Journal Report</h1>
   <p><strong>Name:</strong> ${esc(d.name || '—')} &nbsp; <strong>Date:</strong> ${date()} &nbsp; <strong>Expedition:</strong> ${esc(cert.mode.name)} &nbsp; <strong>Pathway:</strong> ${esc(pathwayOf(d).name)} &nbsp; <strong>Progress:</strong> ${pr.pct}%${pr.enrichment && pathwayOf(d).enrichment ? ` &nbsp; <strong>Enrichment found:</strong> ${pr.enrichment.found} / ${pr.enrichment.total}` : ''}</p>
   <p><strong>Badges:</strong> ${BADGES.filter(b => d.badges[b.id]).map(b => esc(b.name)).join(', ') || 'none yet'}</p>
   <h2>Marks by assessment objective</h2>
@@ -66,13 +66,11 @@ export function reportHTML(app) {
   <h2>Investigations (virtual, simulated results)</h2>
   ${Object.keys(INV_NAMES).map(x => { const inv = d.investigations[x] || {};
     const rows = (head, obj, fmt = (k, v) => [k, v]) => obj && Object.keys(obj).length ? `<table><thead><tr>${head.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${Object.entries(obj).map(([k, v]) => `<tr>${fmt(k, v).map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
-    const data = x === 'ventilation' ? rows(['Volume / cm³', 'Pressure / kPa'], inv.rows)
-      : x === 'diffusion' ? rows(['Area × · distance × · difference ×', 'Relative rate'], inv.rows, (k, v) => [k.split('|').join(' · '), v])
-      : x === 'yeast' ? rows(['Temperature / °C', 'CO₂ in 10 min / cm³'], inv.rows)
-      : x === 'exchange' ? rows(['Cube side / cm', 'SA : V'], inv.rows)
-      : x === 'exercise' && inv.measured ? `<p>Intensities measured: ${esc(inv.measured.join(', '))}</p>`
-      : x === 'debt' && inv.runs ? `<p>Sessions run: ${esc(inv.runs.join(', '))}</p>`
-      : x === 'volumes' && inv.steps ? `<p>Spirometer trace recorded (${inv.steps.length} of 3 breathing steps).</p>` : '';
+    const data = x === 'transmission' ? rows(['Contacts per day', 'Infected / % (repeats)'], inv.rows, (k, v) => [k, Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v])
+      : x === 'coverage' ? rows(['Coverage / %', 'Result'], inv.rows, (k, v) => [k, typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${a}: ${Array.isArray(b) ? b.join(', ') : b}`).join('; ') : v])
+      : x === 'trial' ? rows(['Design', 'Result'], inv.rows, (k, v) => [k, typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${a}: ${b}`).join('; ') : v])
+      : x === 'response' ? `<p>Runs: ${[inv.match && 'matching antigen', inv.nomatch && 'different antigen'].filter(Boolean).join(', ') || 'none'}</p>`
+      : x === 'resistance' ? `<p>Runs: ${[inv.withAb && 'with antibiotic', inv.withoutAb && 'without antibiotic'].filter(Boolean).join(', ') || 'none'}</p>` : '';
     return `<div class="pr-sec"><h3>${esc(INV_NAMES[x])} ${invDone(d, x) ? '(complete)' : '(incomplete)'}</h3>${inv.prediction ? `<p><em>Prediction:</em></p><div class="pr-answer">${esc(inv.prediction)}</div>` : ''}${data}
     ${inv.conclusion ? `<p><em>Conclusion:</em></p><div class="pr-answer">${esc(inv.conclusion)}</div>` : ''}${inv.evaluation ? `<p><em>Evaluation:</em></p><div class="pr-answer">${esc(inv.evaluation)}</div>` : ''}</div>`; }).join('')}
   <p style="font-size:9pt">All investigation results are virtual, generated by a simplified model. None of these investigations is an AQA required practical.</p>
@@ -99,7 +97,7 @@ export function printReport(app) {
 }
 
 export function downloadReport(app) {
-  const doc = `<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><title>Respiratory Expedition report</title>
+  const doc = `<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><title>Immune Expedition report</title>
   <style>body{font-family:Arial,sans-serif;max-width:860px;margin:20px auto;padding:0 16px;line-height:1.5;color:#111}
   .pr-answer{border:1px solid #999;padding:6px 8px;white-space:pre-wrap;min-height:2em}table{border-collapse:collapse;margin:6px 0}td,th{border:1px solid #999;padding:3px 8px;vertical-align:top}
   .certificate{background:#fbfdfd;border:10px double #1f7f78;padding:30px 40px;text-align:center;font-family:Georgia,serif;margin-bottom:30px}.certificate h1{color:#14504c}
@@ -107,7 +105,7 @@ export function downloadReport(app) {
   </head><body>${reportHTML(app)}</body></html>`;
   try {
     const url = URL.createObjectURL(new Blob([doc], { type: 'text/html' }));
-    const a = h('a', { href: url, download: 'respiratory-expedition-report.html' }); document.body.append(a); a.click(); a.remove();
+    const a = h('a', { href: url, download: 'immune-expedition-report.html' }); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   } catch (e) { toast('Download is not available in this browser – use Print instead.', 'warn'); }
 }

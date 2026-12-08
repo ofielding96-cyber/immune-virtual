@@ -1,6 +1,6 @@
 // Progress + settings, saved locally in the browser (localStorage). No accounts, no server.
-// The namespace is unique to Respiratory Expedition so it never touches Bloodstream, Digestive, Cellular or Renal Expedition saves.
-export const NS = 'respiratoryExpedition';
+// The namespace is unique to Immune Expedition so it never touches the saves of the other Biology Expeditions.
+export const NS = 'immuneExpedition';
 const KEY = NS + '.progress.v1';
 const SKEY = NS + '.settings.v1';
 export const SETTINGS_KEY = SKEY;
@@ -19,7 +19,7 @@ function freshProgress() {
     version: 1, name: '', expedition: 'core', pathway: 'higher', created: new Date().toISOString(),
     visited: {}, unlocked: { 0: true }, hotspots: {}, answers: {}, fieldTasks: {},
     observations: {}, predictions: {}, investigations: {}, badges: {}, drawings: {}, comparisons: {}, flags: {},
-    lastStop: 0, introSeen: false, path: 'o2'
+    lastStop: 0, introSeen: false, path: 'bacterial', scenario: 'first'
   };
 }
 

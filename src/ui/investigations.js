@@ -1,21 +1,21 @@
 import { h, openModal, toast, autosave } from './dom.js';
 import { renderQuestion } from './quiz.js';
-import { boylePressure, diffusionRate, labReading, simulateSession, oxygenDebt, recoveryTime, steady, yeastCO2, LUNG_VOLUMES, VC, TLC, cubeSAV, REACTIONS } from '../sim/respiration.js';
+import { outbreak, outbreakTrials, primarySecondary, resistanceSelection, clinicalTrial } from '../sim/infection.js';
 import { lineChartSVG, barChartSVG, tableHTML, LINE2 } from '../content/figures.js';
-import { EXCHANGE_QUESTIONS } from '../content/questions.js';
 import { questionCounts, pathwayOf } from '../content/curriculum.js';
 import { INV_NAMES, INVESTIGATIONS, invDone } from '../core/progress.js';
 import { expeditionOf } from '../content/expeditions.js';
 
-// Six VIRTUAL investigations and one comparison activity. None is an AQA required practical: GCSE topic 4.4.2 has no
-// required practical (the yeast investigation resembles a common class practical, but it is run here as a simulation).
-// Each follows the same structure – aim, variables, prediction, method, results from the shared respiration model,
-// analysis, conclusion, evaluation and the limits of the model – and is assessed with objective questions plus
-// self-assessed written answers (no keyword marking).
+// Five VIRTUAL investigations. None is an AQA required practical: topic 4.3 has none (the microbiology required practical,
+// 4.1.1.6 culturing microorganisms, belongs to topic 4.1). Each follows the same structure – aim, variables, prediction,
+// method, results from the shared infection model (sim/infection.js), analysis, conclusion, evaluation and the limits of
+// the model – and is assessed with objective questions plus self-assessed written answers (no keyword marking).
+// ALL DATA ARE SIMULATED for fictional people and populations.
 const o = (t, ok, fb) => ({ t, ok: !!ok, fb });
 const r = (x, dp = 1) => Math.round(x * 10 ** dp) / 10 ** dp;
 /** seeded random numbers, so every pupil's "measurement variation" is reproducible (and testable) */
 export function seeded(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 const sortedKeys = (rows) => Object.keys(rows || {}).map(Number).sort((a, b) => a - b);
 const slider = (label, min, max, step, value, unit, onInput) => {
   const lbl = h('span', { class: 'ec-val' }, `${value}${unit}`);
@@ -24,349 +24,179 @@ const slider = (label, min, max, step, value, unit, onInput) => {
   return h('div', { class: 'ec-row' }, h('label', { class: 'small' }, label, ' ', lbl), s);
 };
 
-// ------------------------------------------------------------------------------------------------ 1 · modelling ventilation (KS3)
-export const SYRINGE_V0 = 50; // cm³ of air sealed in the model chest
+
+// ------------------------------------------------------------------------------------------------ 1 · transmission (KS3)
+export const CONTACTS = [2, 4, 6, 8, 10];
+export const transmissionRun = (contacts, seed = 1) => outbreakTrials({ contacts, n: 400 }, 3, seed);
 const INV1 = {
-  id: 'ventilation', aim: 'KS3: to use a model chest (a sealed syringe, like the bell-jar model) to find out how changing the volume of the chest changes the pressure of the air inside – and so which way air moves.',
-  vars: { iv: 'Volume of the sealed model chest (cm³)', dv: 'Pressure of the air inside (kPa); which way air would flow if the outlet were opened', cv: 'The amount of air sealed inside (50 cm³ at 101.3 kPa); temperature; outside air pressure (101.3 kPa)' },
-  predict: 'Predict: what will happen to the pressure inside the model chest when you make its volume bigger, like the chest when you breathe in?',
-  method: ['Seal 50 cm³ of air in the model chest (the outlet is closed).', 'Pull the plunger (like the diaphragm moving down) or push it in, to set a new volume.', 'Select “Record” to measure the pressure inside.', 'Record the pressure at FIVE or more different volumes between 30 and 100 cm³.', 'Then open the outlet and watch which way the air moves.'],
-  need: (inv) => sortedKeys(inv.rows).length >= 5 && !!inv.opened,
-  needText: 'Record at least five volumes and open the outlet once.',
+  id: 'transmission', aim: 'KS3: to find out how the number of people each infectious person meets every day affects how many people in a (simulated) town catch a disease spread through the air.',
+  vars: { iv: 'Number of people each infectious person meets per day (2–10)', dv: 'Percentage of the town infected during the outbreak', cv: 'Town size (400 people); chance of passing the pathogen on at each meeting (8 %); days a person is infectious (5); 3 people infected at the start; no vaccination' },
+  predict: 'Predict: what will happen to the percentage of people infected as each person meets more people? Explain why.',
+  method: ['Choose a number of contacts per day.', 'Select “Run” – the model runs the outbreak three times (three repeats with different random meetings).', 'Record the mean percentage infected.', 'Repeat for at least four different numbers of contacts.'],
+  need: (inv) => sortedKeys(inv.rows).length >= 4,
+  needText: 'Run at least four different numbers of contacts.',
   model(app, inv, save) {
-    let v = 50;
-    const out = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' }), tbl = h('div', {}), graph = h('div', {}), pic = h('div', { class: 'inv-pic' });
+    let c = 6;
+    const tbl = h('div', {}), graph = h('div', {}), out = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' });
     const show = () => {
-      const P = boylePressure(SYRINGE_V0, v), d = P - 101.3;
-      out.textContent = `Volume ${v} cm³ · pressure inside ${r(P)} kPa (outside 101.3 kPa). ${Math.abs(d) < 0.05 ? 'Pressures are equal – no air would move.' : d < 0 ? 'Pressure inside is LOWER than outside – if the outlet were opened, air would be pushed IN.' : 'Pressure inside is HIGHER than outside – if the outlet were opened, air would be pushed OUT.'}`;
-      const w = 60 + v * 2.2;
-      pic.innerHTML = `<svg viewBox="0 0 340 90" width="340" height="90" role="img" aria-label="Model chest: a syringe holding ${v} cm³ of air"><rect x="20" y="25" width="250" height="40" rx="4" fill="none" stroke="#9fb3c8" stroke-width="2"/><rect x="20" y="27" width="${w - 20}" height="36" fill="${d < 0 ? '#cfe6ff' : '#ffe1cf'}" opacity=".7"/><rect x="${w}" y="22" width="8" height="46" fill="#5a6b7d"/><rect x="${w + 8}" y="41" width="${330 - w}" height="8" fill="#5a6b7d"/><text x="26" y="18" font-size="12" fill="currentColor">${r(P)} kPa inside</text><text x="${Math.min(w - 64, 200)}" y="84" font-size="12" fill="currentColor">${v} cm³</text></svg>`;
       const rows = inv.rows || {};
-      tbl.innerHTML = tableHTML(['Volume / cm³', 'Pressure inside / kPa', 'Compared with outside', 'Air would move…'], sortedKeys(rows).map(k => [k, rows[k], rows[k] < 101.25 ? 'lower' : rows[k] > 101.35 ? 'higher' : 'equal', rows[k] < 101.25 ? 'in' : rows[k] > 101.35 ? 'out' : 'no movement']), 'Your results');
-      const pts = sortedKeys(rows).map(k => [k, rows[k]]);
-      graph.innerHTML = pts.length > 1 ? lineChartSVG({ title: 'Pressure inside the model chest against its volume', series: [{ name: 'Pressure', ...LINE2[0], points: pts }], xMin: 30, xMax: 100, xStep: 10, xLabel: 'Volume of the model chest / cm³', yLabel: 'Pressure / kPa', yMin: 40, yMax: 180, yStep: 20, band: [100.3, 102.3, 'outside air pressure'], markers: true }) : '';
+      tbl.innerHTML = tableHTML(['Contacts per day', 'Repeat 1 / %', 'Repeat 2 / %', 'Repeat 3 / %', 'Mean / %'], sortedKeys(rows).map(k => [k, ...rows[k].reps, rows[k].mean]), 'Percentage of the town infected (simulated)');
+      graph.innerHTML = sortedKeys(rows).length > 1 ? barChartSVG({ title: 'Mean percentage infected', groups: sortedKeys(rows).map(k => ({ label: String(k), values: [rows[k].mean] })), series: [{ name: 'Percentage infected', colour: '#e5484d' }], yMax: 100, yStep: 20, yLabel: 'Percentage infected' }) : '';
     };
-    const opened = h('p', { class: 'small' });
-    const open = h('button', { class: 'btn small', onclick: () => {
-      const P = boylePressure(SYRINGE_V0, v);
-      opened.textContent = Math.abs(P - 101.3) < 0.05 ? 'Outlet opened: the pressures were already equal, so no air moved. Try again at a different volume.' : P < 101.3 ? `Outlet opened: air rushed IN until the pressure inside was 101.3 kPa again – just as air enters the lungs when the chest volume increases.` : 'Outlet opened: air was pushed OUT until the pressure inside was 101.3 kPa again – just as air leaves the lungs when the chest volume decreases.';
-      if (Math.abs(P - 101.3) >= 0.05) save({ opened: true });
-    } }, 'Open the outlet');
-    const rec = h('button', { class: 'btn primary small', onclick: () => { save({ rows: { ...(inv.rows || {}), [v]: r(boylePressure(SYRINGE_V0, v)) } }); show(); } }, 'Record');
+    const run = h('button', { class: 'btn primary small', onclick: () => { const t = transmissionRun(c); const reps = t.runs.map(x => Math.round(x.attackRate * 100)); save({ rows: { ...(inv.rows || {}), [c]: { reps, mean: Math.round(mean(reps)) } } }); out.textContent = `${c} contacts per day: ${reps.join(' %, ')} % infected in the three repeats.`; show(); } }, 'Run');
     show();
-    return h('div', {}, slider('Volume of the model chest, cm³', 30, 100, 5, v, ' cm³', (x) => { v = x; show(); }), pic, h('div', { class: 'ec-row' }, rec, open), out, opened, tbl, graph);
+    return h('div', {}, slider('Contacts per infectious person per day', 2, 10, 2, c, '', (x) => { c = x; }), h('div', { class: 'ec-row' }, run), out, tbl, graph);
   },
   qs: [
-    { id: 'inv1_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'KS3: which statement describes the pattern in your results?',
-      options: [o('As the volume increases, the pressure inside decreases', 1, 'Correct – the same amount of air spreads out into a bigger space.'), o('As the volume increases, the pressure inside increases', 0, 'Look at your table again.'), o('The volume has no effect on the pressure', 0, 'The pressure changed a lot.'), o('The pressure only changes when the outlet is open', 0, 'It changed while the outlet was closed.')] },
-    { id: 'inv1_q2', type: 'mcq', ao: 'AO2', marks: 1, prompt: 'KS3: in the real chest, what plays the part of pulling the plunger out?',
-      options: [o('The diaphragm contracting and flattening, and the intercostal muscles moving the ribs up and out', 1, 'Correct – both increase the volume of the chest.'), o('The lungs sucking air in', 0, 'Lungs have no muscle to do this: they follow the chest wall.'), o('The heart beating', 0, 'The heart pumps blood, not air.'), o('Air pushing the ribs outwards', 0, 'The muscles move first; the air follows.')] },
-    { id: 'inv1_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'The model chest holds 50 cm³ of air at 101.3 kPa. The volume is increased to 80 cm³ with the outlet closed. The pressure × volume stays the same. Calculate the new pressure. Give your answer to 1 decimal place.', answer: r(boylePressure(50, 80)), abs: 0.15, unit: 'kPa', solution: ['101.3 × 50 = new pressure × 80', 'new pressure = 5065 ÷ 80 = 63.3 kPa'] },
-    { id: 'inv1_eval', type: 'short', ao: 'AO3', marks: 2, cmd: 'Evaluate', prompt: 'KS3: give TWO ways in which this model (or the bell-jar model) is different from a real chest. (2 marks)',
-      points: ['A real chest has ribs and intercostal muscles that also move; the model has only one moving part', 'The real chest wall is not rigid / the real diaphragm is a dome-shaped muscle, not a plunger or rubber sheet', 'Real lungs are not balloons: they are millions of alveoli and stay attached to the chest wall (pleural membranes)', 'The real change in pressure is very small (less than 1 kPa) because air flows in as the chest expands'] }
+    { id: 'inv1_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'KS3: describe the pattern in your results.',
+      options: [o('The more people each infectious person meets, the higher the percentage infected', 1, 'Correct.'), o('The number of contacts makes no difference', 0, 'Look at the means again.'), o('More contacts means fewer people infected', 0, 'It is the other way round.'), o('Only 10 contacts causes any infections', 0, 'Infections happen at lower contact rates too.')] },
+    { id: 'inv1_q2', type: 'mcq', ao: 'AO2', marks: 1, prompt: 'KS3: which action would reduce the spread of an airborne pathogen in the same way as reducing contacts?',
+      options: [o('Isolating infected people', 1, 'Correct – they meet fewer people.'), o('Taking painkillers', 0, 'Painkillers do not affect spread.'), o('Taking antibiotics for a viral infection', 0, 'Antibiotics do not kill viruses.'), o('Drinking more water', 0, 'No effect on spread.')] },
+    { id: 'inv1_rep', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Why does the model run each outbreak three times?',
+      options: [o('Who meets whom is random, so the repeats differ; a mean is more reliable', 1, 'Correct.'), o('To make the results bigger', 0, 'No.'), o('Because the first run is always wrong', 0, 'No.'), o('To change the independent variable', 0, 'The IV stays the same in repeats.')] },
+    { id: 'inv1_eval', type: 'short', ao: 'AO3', marks: 2, cmd: 'Evaluate', prompt: 'Give TWO ways in which this model is simpler than a real outbreak. (2 marks)',
+      points: ['Real people do not meet others at random; they meet family, classmates and colleagues more often', 'Real people differ (age, health), so the chance of catching it differs', 'People change their behaviour (e.g. stay at home when ill)', 'Real pathogens spread in several ways (air, water, contact), not just one'] }
   ],
-  conclusion: 'KS3: write a conclusion: how does changing the volume of the chest make air move in and out?',
-  limits: ['A sealed syringe exaggerates the pressure change: in a real breath the outlet (the airway) is open, so air flows in as the volume rises and the pressure falls by less than 1 kPa (the 3D breathing scene shows this).', 'The model assumes the temperature stays the same (Boyle’s law).', 'It has one moving part; the real chest has the diaphragm AND the intercostal muscles and ribs.', 'Real lungs are elastic and recoil when the muscles relax – that is why quiet breathing out needs no muscle contraction.']
+  conclusion: 'KS3: write a conclusion that uses your mean values. Why does meeting more people spread the pathogen faster?',
+  limits: ['A fictional town of 400 people with random mixing; real contact patterns are not random.', 'Everyone has the same chance of infection and is infectious for exactly 5 days.', 'Nobody changes their behaviour when they are ill; there is no treatment.', 'All data are simulated.']
 };
 
-// ------------------------------------------------------------------------------------------------ 2 · alveolar diffusion
-export const DIFF_CASES = [
-  { id: 'normal', name: 'Healthy lung at rest', area: 1, distance: 1, gradient: 1 },
-  { id: 'exercise', name: 'Exercise (blood returning with less O₂ – steeper gradient)', area: 1, distance: 1, gradient: 1.6 },
-  { id: 'emphysema', name: 'Emphysema (alveolar walls broken down)', area: 0.4, distance: 1, gradient: 1 },
-  { id: 'fibrosis', name: 'Thickened barrier (e.g. fluid or scar tissue)', area: 1, distance: 2.5, gradient: 1 },
-  { id: 'altitude', name: 'High altitude (less O₂ in each breath)', area: 1, distance: 1, gradient: 0.65 }
-];
+// ------------------------------------------------------------------------------------------------ 2 · primary and secondary response
 const INV2 = {
-  id: 'diffusion', aim: 'To find out how the surface area, the distance and the concentration gradient affect the rate of diffusion of oxygen from the alveoli into the blood.',
-  vars: { iv: 'Surface area, diffusion distance or concentration difference (change ONE at a time)', dv: 'Rate of oxygen diffusion (relative to a healthy lung at rest = 1)', cv: 'The other two factors, kept at their normal values; temperature' },
-  predict: 'Predict: what will happen to the rate of diffusion if the barrier between the air and the blood becomes twice as thick?',
-  method: ['Change ONE factor using its slider and keep the others at 1 (normal).', 'Select “Record” to measure the relative rate of diffusion.', 'Record at least FIVE results, including at least two for each factor you test.', 'Then test the five lung situations below and explain each one.'],
-  need: (inv) => Object.keys(inv.rows || {}).length >= 5 && (inv.cases || []).length >= 3,
-  needText: 'Record at least five results and test at least three lung situations.',
+  id: 'response', aim: 'To compare the antibody response to the FIRST exposure to an antigen (e.g. a vaccine) with the response to a SECOND exposure to the same antigen.',
+  vars: { iv: 'First or second exposure; whether the second pathogen has the same (matching) or different antigens', dv: 'Antibody level (arbitrary units): time until it rises, peak value, time to the peak', cv: 'Same (fictional) person; same dose; second exposure on day 28' },
+  predict: 'Predict: how will the antibody response to the second exposure differ from the first? Explain why.',
+  method: ['Select “Run matching antigen” to model a vaccine on day 0 and the live pathogen with the SAME antigens on day 28.', 'Read the peak antibody level and the time it takes to rise after each exposure.', 'Select “Run different antigen” to model a second pathogen with DIFFERENT antigens.', 'Compare the curves.'],
+  need: (inv) => !!inv.match && !!inv.nomatch,
+  needText: 'Run both the matching and the different antigen.',
   model(app, inv, save) {
-    const f = { area: 1, distance: 1, gradient: 1 };
-    const out = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' }), tbl = h('div', {}), bars = h('div', {}), caseOut = h('div', {});
-    const key = () => `${f.area}|${f.distance}|${f.gradient}`;
-    const show = () => {
-      const rate = diffusionRate(f);
-      out.textContent = `Surface area ×${f.area} · distance ×${f.distance} · concentration difference ×${f.gradient} → rate of diffusion ×${r(rate, 2)} (healthy lung at rest = 1).`;
-      const rows = inv.rows || {};
-      tbl.innerHTML = tableHTML(['Surface area', 'Distance', 'Concentration difference', 'Relative rate'], Object.keys(rows).map(k => [...k.split('|'), rows[k]]), 'Your results (relative to normal = 1)');
+    const box = h('div', {}), out = h('div', {});
+    const draw = () => {
+      out.innerHTML = '';
+      const runs = [inv.match && ['Same antigen', primarySecondary({ match: true })], inv.nomatch && ['Different antigen', primarySecondary({ match: false })]].filter(Boolean);
+      if (!runs.length) return;
+      out.append(h('div', { html: lineChartSVG({ title: 'Antibody level after two exposures (simulated)', xMax: 56, xStep: 7, yMax: 70, yStep: 10, xLabel: 'Time / days', yLabel: 'Antibody level / arbitrary units',
+        series: runs.map(([name, d], k) => ({ name, ...LINE2[k], points: d.t.map((t, i) => [t, d.antibody[i]]).filter((_, i) => i % 2 === 0) })) }) }));
+      out.append(h('div', { html: tableHTML(['Run', 'First response: peak', 'First: days to peak', 'Second response: peak', 'Second: days to peak'], runs.map(([name, d]) => [name, d.primary.value.toFixed(1), d.primary.afterDays, d.secondary.value.toFixed(1), d.secondary.afterDays]), 'Read from the model (simulated)') }));
     };
-    const drawCases = () => {
-      const done = new Set(inv.cases || []);
-      caseOut.innerHTML = '';
-      caseOut.append(h('div', { class: 'station-grid' }, DIFF_CASES.map(c => h('button', { class: 'station-btn', 'aria-pressed': String(done.has(c.id)), onclick: () => { save({ cases: [...new Set([...(inv.cases || []), c.id])] }); drawCases(); } },
-        h('span', {}, h('strong', {}, c.name, done.has(c.id) ? ' ✓' : ''), h('br'), h('span', { class: 'small muted' }, done.has(c.id) ? `area ×${c.area}, distance ×${c.distance}, difference ×${c.gradient} → rate ×${r(diffusionRate(c), 2)}` : 'Select to test'))))));
-      const tested = DIFF_CASES.filter(c => done.has(c.id));
-      bars.innerHTML = tested.length ? barChartSVG({ title: 'Relative rate of oxygen diffusion', groups: tested.map(c => ({ label: c.id, values: [r(diffusionRate(c), 2)] })), series: [{ name: 'Relative rate (healthy at rest = 1)', colour: '#338ced' }], yMax: 2, yStep: 0.5, yLabel: 'Relative rate' }) : '';
-    };
-    const rec = h('button', { class: 'btn primary small', onclick: () => { save({ rows: { ...(inv.rows || {}), [key()]: r(diffusionRate(f), 2) } }); show(); } }, 'Record');
-    show(); drawCases();
-    return h('div', {},
-      slider('Surface area (× normal)', 0.25, 2, 0.25, 1, '', (x) => { f.area = x; show(); }),
-      slider('Diffusion distance (× normal)', 0.5, 4, 0.5, 1, '', (x) => { f.distance = x; show(); }),
-      slider('Concentration difference (× normal)', 0.25, 2, 0.25, 1, '', (x) => { f.gradient = x; show(); }),
-      rec, out, tbl, h('h4', {}, 'Lung situations'), caseOut, bars);
+    box.append(h('div', { class: 'ec-row' }, h('button', { class: 'btn primary small', onclick: () => { save({ match: true }); draw(); } }, 'Run matching antigen'), h('button', { class: 'btn small', onclick: () => { save({ nomatch: true }); draw(); } }, 'Run different antigen')), out);
+    draw(); return box;
   },
   qs: [
-    { id: 'inv2_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'What happened to the rate of diffusion when you doubled the distance and kept everything else normal?',
-      options: [o('It halved', 1, 'Correct – rate ∝ 1 ÷ distance.'), o('It doubled', 0, 'A longer distance slows diffusion.'), o('It did not change', 0, 'Check your table.'), o('It fell to zero', 0, 'Diffusion still happens, just more slowly.')] },
-    { id: 'inv2_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'In the model, rate ∝ surface area × concentration difference ÷ distance. A disease halves the surface area AND doubles the distance. Calculate the new rate as a fraction of normal (give a decimal).', answer: 0.25, abs: 0.005, unit: '× normal', solution: ['rate = 0.5 × 1 ÷ 2', '= 0.25 (a quarter of normal)'] },
-    { id: 'inv2_sav', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'A cube-shaped cell model has sides of 4 cm. Calculate its surface area to volume ratio (give the answer as a number : 1).', answer: cubeSAV(4), abs: 0.01, unit: ': 1', solution: ['surface area = 6 × 4 × 4 = 96 cm²', 'volume = 4 × 4 × 4 = 64 cm³', 'ratio = 96 ÷ 64 = 1.5 : 1'] },
-    { id: 'inv2_q2', type: 'mcq', ao: 'AO2', marks: 1, prompt: 'People with emphysema are often breathless. Use your results to explain why.',
-      options: [o('Broken-down alveolar walls reduce the surface area, so less oxygen diffuses into the blood each minute', 1, 'Correct.'), o('Their alveoli are thinner, so diffusion is too fast', 0, 'Emphysema reduces the AREA.'), o('Their blood carries no oxygen', 0, 'It still carries some, but less is absorbed.'), o('Their lungs make carbon dioxide', 0, 'CO₂ is made by respiration in cells.')] },
-    { id: 'inv2_eval', type: 'short', ao: 'AO3', marks: 2, cmd: 'Explain', prompt: 'Explain why breathing (ventilation) and blood flow are BOTH needed to keep the rate of diffusion high in the lungs. (2 marks)',
-      points: ['Breathing brings fresh air with a high oxygen concentration into the alveoli / removes carbon dioxide', 'Blood flow carries oxygenated blood away and brings deoxygenated blood', 'Together these keep a steep concentration gradient'] }
+    { id: 'inv2_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Compare the second response (same antigen) with the first.',
+      options: [o('It starts sooner, reaches a much higher peak and falls more slowly', 1, 'Correct.'), o('It is exactly the same', 0, 'Look at the peak values.'), o('It is slower and smaller', 0, 'It is faster and larger.'), o('There is no second response', 0, 'There is a large one.')] },
+    { id: 'inv2_calc', type: 'calc', ao: 'AO2', marks: 2, cmd: 'Calculate', prompt: (() => { const d = primarySecondary(); return `In one run the first peak was ${d.primary.value.toFixed(1)} units and the second peak was ${d.secondary.value.toFixed(1)} units. Calculate how many times larger the second peak is. Give your answer to 1 decimal place.`; })(),
+      answer: (() => { const d = primarySecondary(); return r(d.secondary.value / d.primary.value); })(), abs: 0.15, unit: 'times', solution: ['second peak ÷ first peak', 'e.g. 59.4 ÷ 19.9 = 3.0 times'] },
+    { id: 'inv2_q2', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Why is there no fast second response when the second pathogen has DIFFERENT antigens?',
+      options: [o('There are no memory cells for those antigens, so the body has to start a first response again', 1, 'Correct – antibodies and memory cells are specific.'), o('The vaccine has worn off completely', 0, 'Memory cells for the first antigen remain; they just do not match.'), o('Antibodies only work once', 0, 'No.'), o('The second pathogen is a virus', 0, 'The type of pathogen is not the reason.')] },
+    { id: 'inv2_q3', type: 'short', ao: 'AO2', marks: 3, cmd: 'Explain', prompt: 'Explain why a vaccinated person usually does not become ill when the real pathogen enters the body. (3 marks)',
+      points: ['The vaccine stimulated lymphocytes to make the matching antibodies', 'Memory cells remain in the body', 'When the same antigen enters, the correct antibodies are made quickly and in large amounts', 'The pathogens are destroyed before they can reproduce enough to cause symptoms'] }
   ],
-  conclusion: 'Write a conclusion: how do surface area, distance and concentration difference affect the rate of diffusion? Use numbers from your results.',
-  limits: ['The model uses a simplified rule (rate ∝ area × difference ÷ distance) in relative units; real rates also depend on the gas, temperature and blood flow.', 'Factors are changed one at a time; in real disease several change together.', 'At rest, real blood is fully loaded with O₂ well before it leaves the capillary, so a small fall in diffusion rate may cause no symptoms until exercise.']
+  conclusion: 'Write a conclusion comparing the two responses, using values from your table.',
+  limits: ['A simple model of one fictional person; units are arbitrary.', 'Real responses vary between people and between vaccines (some need boosters).', 'The model ignores the many cell types involved (not needed at GCSE).', 'All data are simulated.']
 };
 
-// ------------------------------------------------------------------------------------------------ 3 · the effect of exercise
-export const EX_LEVELS = ['rest', 'light', 'moderate', 'vigorous'];
-const EX_NAMES = { rest: 'Rest', light: 'Light', moderate: 'Moderate', vigorous: 'Vigorous' };
-/** three repeat readings of heart rate and breathing rate at each level; one deliberate anomaly (light exercise, repeat 2) */
-export function inv3Data(seed = 11) {
-  const rnd = seeded(seed);
-  return EX_LEVELS.map(id => {
-    const L = labReading(id);
-    const hr = [0, 1, 2].map(() => Math.round(L.hr * (1 + (rnd() - 0.5) * 0.06)));
-    const br = [0, 1, 2].map(() => Math.round(L.br * (1 + (rnd() - 0.5) * 0.1)));
-    if (id === 'light') hr[1] = Math.round(L.hr * 1.45); // e.g. the pulse was counted for too long
-    return { id, hr, br, tv: r(L.tv, 1), trueHr: L.hr };
-  });
-}
-const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+// ------------------------------------------------------------------------------------------------ 3 · vaccination coverage
+export const COVER = [0, 30, 50, 70, 80, 90];
+export const coverageRun = (cov) => outbreakTrials({ coverage: cov / 100, n: 400 }, 5, 1);
 const INV3 = {
-  id: 'exercise', aim: 'To find out how the intensity of exercise affects heart rate and breathing rate.',
-  vars: { iv: 'Intensity of exercise (rest, light, moderate, vigorous)', dv: 'Heart rate (beats per minute) and breathing rate (breaths per minute)', cv: 'The same (fictional) person; 5 minutes at each intensity before measuring; same type of exercise; same room temperature' },
-  predict: 'Predict: how will heart rate and breathing rate change as the exercise gets harder? Explain why.',
-  method: ['For each intensity, select “Measure” to take three repeat readings after 5 minutes of exercise.', 'Check the repeats and mark any anomalous result.', 'Calculate the mean for each intensity, leaving out anomalies.', 'Plot the means on a bar chart.'],
-  need: (inv) => (inv.measured || []).length >= 4,
-  needText: 'Measure all four intensities.',
-  model(app, inv, save) {
-    const data = inv3Data();
-    const box = h('div', {});
-    const draw = () => {
-      const m = new Set(inv.measured || []), an = inv.anom || {};
-      box.innerHTML = '';
-      const cell = (row, j) => {
-        const k = `${row.id}:${j}`, marked = !!an[k];
-        return h('td', {}, m.has(row.id) ? h('button', { class: `chip-btn ${marked ? 'anom' : ''}`, title: 'Select to mark or unmark as anomalous', 'aria-pressed': String(marked), 'aria-label': `${EX_NAMES[row.id]} heart rate repeat ${j + 1}: ${row.hr[j]}${marked ? ', marked anomalous' : ''}`, onclick: () => { save({ anom: { ...an, [k]: !marked } }); draw(); } }, String(row.hr[j])) : '–');
-      };
-      const hrMean = (row) => { const used = row.hr.filter((_, j) => !an[`${row.id}:${j}`]); return used.length ? mean(used) : null; };
-      box.append(h('table', { class: 'data small' }, h('caption', {}, 'Heart rate / beats per minute (virtual results) and breathing rate'),
-        h('thead', {}, h('tr', {}, ...['Intensity', 'HR repeat 1', 'HR repeat 2', 'HR repeat 3', 'Mean HR', 'Mean breathing rate / per min', ''].map(x => h('th', { scope: 'col' }, x)))),
-        h('tbody', {}, data.map(row => h('tr', {}, h('th', { scope: 'row' }, EX_NAMES[row.id]), cell(row, 0), cell(row, 1), cell(row, 2),
-          h('td', {}, m.has(row.id) && hrMean(row) != null ? hrMean(row).toFixed(0) : '–'),
-          h('td', {}, m.has(row.id) ? mean(row.br).toFixed(0) : '–'),
-          h('td', {}, m.has(row.id) ? '' : h('button', { class: 'btn small primary', onclick: () => { save({ measured: [...m, row.id] }); draw(); } }, 'Measure')))))),
-        h('p', { class: 'small muted' }, 'Select a heart-rate value to mark it as anomalous; it is then left out of the mean.'));
-      const shown = data.filter(row => m.has(row.id));
-      if (shown.length) box.append(h('div', { html: barChartSVG({ title: 'Mean heart rate and breathing rate at each intensity', groups: shown.map(row => ({ label: EX_NAMES[row.id], values: [r(hrMean(row) || 0, 0), r(mean(row.br), 0)] })), series: [{ name: 'Heart rate / beats per min', colour: '#e5484d' }, { name: 'Breathing rate / breaths per min', colour: '#338ced' }], yMax: 200, yStep: 40, yLabel: 'Rate per minute' }) }));
-    };
-    draw();
-    return box;
-  },
-  qs: [
-    { id: 'inv3_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Describe the pattern in your results.',
-      options: [o('As exercise intensity increases, both heart rate and breathing rate increase', 1, 'Correct.'), o('Heart rate increases but breathing rate stays the same', 0, 'Look at the breathing-rate column.'), o('Both rates decrease with harder exercise', 0, 'They increase.'), o('Only vigorous exercise changes the rates', 0, 'Light exercise already increases them.')] },
-    { id: 'inv3_anom', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Which heart-rate result is anomalous, and what should you do with it?',
-      options: [o('Repeat 2 for light exercise – it is much higher than the other two; leave it out of the mean', 1, 'Correct – then repeat the measurement if you can.'), o('All the vigorous results – they are the highest', 0, 'High, but they agree with each other.'), o('None: always include every result', 0, 'A result that does not fit the pattern of its repeats should be left out of the mean.'), o('Repeat 1 at rest', 0, 'It agrees with the other rest values.')] },
-    { id: 'inv3_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'During vigorous exercise, a person takes 40 breaths per minute and each breath has a volume of 2.4 dm³. Calculate the volume of air breathed in per minute.', answer: 96, abs: 0.05, unit: 'dm³ per minute', solution: ['volume per minute = breaths per minute × volume of each breath', '= 40 × 2.4 = 96 dm³ per minute'] },
-    { id: 'inv3_q2', type: 'short', ao: 'AO2', marks: 3, cmd: 'Explain', prompt: 'Explain why heart rate and breathing rate both increase during exercise. (3 marks)',
-      points: ['Muscles contract more, so they need more energy', 'So the rate of (aerobic) respiration in muscle cells increases', 'More oxygen and glucose must be delivered / more carbon dioxide removed', 'Faster breathing (and deeper breaths) takes in more oxygen and removes more carbon dioxide; a faster heart rate increases blood flow to the muscles'] }
-  ],
-  conclusion: 'Write a conclusion that uses your mean values.',
-  limits: ['Virtual results from one fictional person; the measurement variation and the anomaly are simulated.', 'Real people differ (fitness, age, size), so a real class would need many participants.', 'Readings are taken after 5 minutes; rates are still changing at the start of exercise.', 'The model links heart rate and breathing to oxygen demand only; in real life emotions and temperature also change them.']
-};
-
-// ------------------------------------------------------------------------------------------------ 4 · yeast fermentation
-const INV4 = {
-  id: 'yeast', aim: 'To find out how temperature affects the rate of anaerobic respiration (fermentation) in yeast.',
-  vars: { iv: 'Temperature of the water bath (°C)', dv: 'Volume of carbon dioxide collected in a gas syringe in 10 minutes (cm³)', cv: 'Volume and concentration of yeast suspension; glucose concentration (5 %); time (10 minutes); no oxygen available (layer of oil)' },
-  predict: 'Predict: how will the volume of carbon dioxide change as the temperature increases from 10 °C to 50 °C? Explain using what you know about enzymes.',
-  method: ['Set the water-bath temperature and leave the tube for 5 minutes to reach that temperature.', 'Select “Record” to collect carbon dioxide in the gas syringe for 10 minutes.', 'Record results for at least FIVE temperatures between 5 and 50 °C.', 'Plot volume of CO₂ against temperature; find the optimum.', 'Optional: change the glucose concentration at a fixed temperature.'],
+  id: 'coverage', aim: 'To find out how the percentage of a (simulated) population that is vaccinated affects how many people are infected in an outbreak.',
+  vars: { iv: 'Percentage of the population vaccinated (0–90 %)', dv: 'Mean percentage of the population infected (5 repeats)', cv: 'Population (400); contacts per day (6); chance of passing it on (8 %); vaccine efficacy (90 %); 3 unvaccinated people infected at the start' },
+  predict: 'Predict: how will the percentage infected change as more people are vaccinated?',
+  method: ['Choose a vaccination coverage.', 'Select “Run 5 trials”.', 'Record the mean percentage infected and the percentage of UNVACCINATED people infected.', 'Repeat for at least five coverages.'],
   need: (inv) => sortedKeys(inv.rows).length >= 5,
-  needText: 'Record at least five temperatures (at 5 % glucose).',
+  needText: 'Run at least five coverages.',
   model(app, inv, save) {
-    let T = 30, g = 5;
-    const out = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' }), tbl = h('div', {}), graph = h('div', {}), pic = h('div', { class: 'inv-pic' });
+    let cov = 50;
+    const tbl = h('div', {}), graph = h('div', {});
     const show = () => {
-      const v = yeastCO2(T, g);
-      out.textContent = `${T} °C, ${g} % glucose → ${r(v)} cm³ of carbon dioxide in 10 minutes (rate ${r(v / 10, 2)} cm³ per minute). ${T >= 45 ? 'At this temperature the enzymes in the yeast are being denatured.' : T <= 10 ? 'At low temperatures the enzymes work slowly (but are not denatured).' : ''}`;
-      const fill = Math.min(1, v / 40);
-      pic.innerHTML = `<svg viewBox="0 0 340 80" width="340" height="80" role="img" aria-label="Gas syringe holding ${r(v)} cm³ of carbon dioxide"><rect x="40" y="25" width="250" height="30" rx="4" fill="none" stroke="#9fb3c8" stroke-width="2"/><rect x="40" y="27" width="${250 * fill}" height="26" fill="#9fd7a8" opacity=".75"/><rect x="${40 + 250 * fill}" y="20" width="7" height="40" fill="#5a6b7d"/>${[0, 10, 20, 30, 40].map(k => `<line x1="${40 + k * 6.25}" y1="55" x2="${40 + k * 6.25}" y2="62" stroke="#9fb3c8"/><text x="${36 + k * 6.25}" y="74" font-size="10" fill="currentColor">${k}</text>`).join('')}<text x="40" y="16" font-size="12" fill="currentColor">Gas syringe / cm³</text></svg>`;
-      const rows = inv.rows || {}, gr = inv.grows || {};
-      tbl.innerHTML = tableHTML(['Temperature / °C', 'Volume of CO₂ in 10 min / cm³', 'Rate / cm³ per min'], sortedKeys(rows).map(k => [k, rows[k], r(rows[k] / 10, 2)]), 'Your results (5 % glucose)')
-        + (Object.keys(gr).length ? tableHTML(['Glucose / %', 'Volume of CO₂ in 10 min at 30 °C / cm³'], sortedKeys(gr).map(k => [k, gr[k]]), 'Extension: glucose concentration') : '');
-      const pts = sortedKeys(rows).map(k => [k, rows[k]]);
-      graph.innerHTML = pts.length > 1 ? lineChartSVG({ title: 'Volume of carbon dioxide against temperature', series: [{ name: 'CO₂ in 10 minutes', ...LINE2[0], points: pts }], xMin: 0, xMax: 50, xStep: 10, xLabel: 'Temperature / °C', yLabel: 'CO₂ / cm³', yMin: 0, yMax: 40, yStep: 10, markers: true }) : '';
+      const rows = inv.rows || {};
+      tbl.innerHTML = tableHTML(['Percentage vaccinated', 'Mean percentage infected', 'Unvaccinated people infected / %'], sortedKeys(rows).map(k => [k, rows[k].all, rows[k].unvac]), 'Results (simulated, mean of 5 trials)');
+      graph.innerHTML = sortedKeys(rows).length > 1 ? lineChartSVG({ title: 'Percentage infected against vaccination coverage', series: [{ name: 'Whole population', ...LINE2[0], points: sortedKeys(rows).map(k => [k, rows[k].all]) }, { name: 'Unvaccinated people', ...LINE2[1], points: sortedKeys(rows).map(k => [k, rows[k].unvac]) }], xMax: 100, xStep: 10, xLabel: 'Percentage vaccinated', yMax: 100, yStep: 20, yLabel: 'Percentage infected', markers: true }) : '';
     };
-    const rec = h('button', { class: 'btn primary small', onclick: () => {
-      if (g === 5) save({ rows: { ...(inv.rows || {}), [T]: r(yeastCO2(T, 5)) } });
-      else if (T === 30) save({ grows: { ...(inv.grows || {}), [g]: r(yeastCO2(30, g)) } });
-      else { toast('To test glucose, set the temperature to 30 °C (keep temperature as a control variable).', 'info', 4000); return; }
-      show();
-    } }, 'Record');
+    const run = h('button', { class: 'btn primary small', onclick: () => { const t = coverageRun(cov); const unvac = Math.round(100 * mean(t.runs.map(x => x.unvaccinatedAttack))); save({ rows: { ...(inv.rows || {}), [cov]: { all: Math.round(t.meanAttack * 100), unvac } } }); show(); } }, 'Run 5 trials');
+    const sel = h('select', { 'aria-label': 'Percentage vaccinated', onchange: (e) => { cov = +e.target.value; } }, ...COVER.map(c => h('option', { value: c, selected: c === cov ? '' : null }, `${c} %`)));
     show();
-    return h('div', {}, slider('Water-bath temperature, °C', 5, 50, 5, T, ' °C', (x) => { T = x; show(); }), slider('Glucose concentration, %', 0, 10, 1, g, ' %', (x) => { g = x; show(); }), pic, rec, out,
-      h('p', { class: 'small muted' }, `Word equation: glucose → ethanol + carbon dioxide (${REACTIONS.ferment ? 'releases much less energy than aerobic respiration' : ''}).`), tbl, graph);
+    return h('div', {}, h('div', { class: 'ec-row' }, h('label', { class: 'small' }, 'Percentage vaccinated ', sel), run), tbl, graph, h('p', { class: 'small muted' }, 'You can also watch a single run in the 3D town (Checkpoint 6) and change its coverage in Controls.'));
   },
   qs: [
-    { id: 'inv4_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Use your graph. What is the optimum temperature for fermentation in this yeast?',
-      options: [o('About 35 °C', 1, 'Correct – the most CO₂ was produced at about 35 °C.'), o('50 °C – the highest temperature', 0, 'Almost no CO₂ was made at 50 °C.'), o('10 °C', 0, 'The rate was low at 10 °C.'), o('There is no optimum', 0, 'The volume rises then falls.')] },
-    { id: 'inv4_q2', type: 'mcq', ao: 'AO2', marks: 1, prompt: 'Why was almost no carbon dioxide produced at 50 °C?',
-      options: [o('The enzymes controlling respiration were denatured – their active sites changed shape', 1, 'Correct.'), o('The yeast had used up all the glucose', 0, 'Glucose was the same at every temperature.'), o('The enzymes were killed', 0, 'Enzymes are not alive: they are denatured.'), o('Yeast respires aerobically at high temperatures', 0, 'No oxygen was available.')] },
-    { id: 'inv4_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: `At 30 °C, ${r(yeastCO2(30, 5))} cm³ of carbon dioxide was collected in 10 minutes. Calculate the mean rate of carbon dioxide production in cm³ per minute.`, answer: r(r(yeastCO2(30, 5)) / 10, 2), abs: 0.01, unit: 'cm³ per minute', solution: [`rate = volume ÷ time = ${r(yeastCO2(30, 5))} ÷ 10 = ${r(r(yeastCO2(30, 5)) / 10, 2)} cm³ per minute`] },
-    { id: 'inv4_q3', type: 'mcq', ao: 'AO1', marks: 1, prompt: 'Which are the products of anaerobic respiration in yeast?',
-      options: [o('Ethanol and carbon dioxide', 1, 'Correct.'), o('Lactic acid only', 0, 'That is anaerobic respiration in muscle.'), o('Carbon dioxide and water', 0, 'Those are the products of aerobic respiration.'), o('Ethanol and oxygen', 0, 'Oxygen is not produced.')] },
-    { id: 'inv4_eval', type: 'short', ao: 'AO3', marks: 2, cmd: 'Suggest', prompt: 'Suggest TWO improvements to make a real version of this investigation more accurate or repeatable. (2 marks)',
-      points: ['Repeat each temperature (at least three times) and calculate a mean', 'Leave the yeast to reach the water-bath temperature before starting the timer / use a thermostatically controlled water bath', 'Use a gas syringe rather than counting bubbles (bubbles vary in size)', 'Cover the mixture with oil so that no oxygen reaches it (anaerobic conditions)'] }
+    { id: 'inv3_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Describe how the UNVACCINATED people are affected as coverage rises.',
+      options: [o('Fewer of them are infected, even though they are not vaccinated', 1, 'Correct – they meet fewer people who can pass it on.'), o('More of them are infected', 0, 'Look at the second column.'), o('They are not affected', 0, 'Their percentage falls a lot.'), o('They all become immune', 0, 'They are not immune; they are just less likely to meet the pathogen.')] },
+    { id: 'inv3_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'In a town of 400 people, 70 % are vaccinated. Calculate how many people are NOT vaccinated.', answer: 120, abs: 0.5, unit: 'people', solution: ['100 % − 70 % = 30 %', '30 % of 400 = 0.30 × 400 = 120'] },
+    { id: 'inv3_q2', type: 'short', ao: 'AO3', marks: 3, cmd: 'Evaluate', prompt: 'A government has enough vaccine for 70 % of the population. Use your results to evaluate whether this is enough to protect the population. (3 marks)',
+      points: ['At 70 % coverage the percentage infected is very low compared with no vaccination', 'Unvaccinated people are also protected, because the pathogen spreads very little', 'Higher coverage (80–90 %) reduces it further / some people are still infected', 'The model is simulated; a real pathogen may spread more easily, so a higher coverage may be needed'] }
   ],
-  conclusion: 'Write a conclusion: how does temperature affect the rate of fermentation, and why?',
-  limits: ['Values are model means with no measurement variation; a real gas syringe would show scatter between repeats.', 'The model has one fixed optimum (about 35 °C); different yeast strains differ.', 'Real yeast may still have some oxygen at the start, and some CO₂ dissolves in the liquid.', 'The model ignores the time the yeast needs to warm up or cool down.']
+  conclusion: 'Write a conclusion using your results, and explain why vaccinating a large proportion of people protects those who cannot be vaccinated.',
+  limits: ['Random mixing in a fictional population of 400.', 'Vaccine efficacy is fixed at 90 %; real vaccines differ and protection can fade.', 'Each trial differs because meetings are random – that is why five trials are averaged.', 'All data are simulated.']
 };
 
-// ------------------------------------------------------------------------------------------------ 5 · oxygen debt and recovery
-export const DEBT_LEVELS = { light: 0.3, moderate: 0.55, vigorous: 0.85 };
-export function debtRun(id) {
-  const s = simulateSession([{ w: 0, min: 2 }, { w: DEBT_LEVELS[id], min: 6 }, { w: 0, min: 24 }]);
-  const d = oxygenDebt(s);
-  return { s, debt: d, peakLac: Math.max(...s.map(x => x.lactate)), recovery: recoveryTime(s) };
-}
-const INV5 = {
-  id: 'debt', aim: 'To find out how the intensity of exercise affects the oxygen debt, the lactic acid in the blood and the recovery time.',
-  vars: { iv: 'Intensity of a 6-minute exercise session (light, moderate, vigorous)', dv: 'Oxygen debt (extra oxygen taken in during recovery, dm³); highest lactic acid concentration; recovery time of heart rate', cv: 'The same fictional person; 2 minutes of rest before; 6 minutes of exercise; 24 minutes of recovery' },
-  predict: 'Predict: after which session will the oxygen debt be largest? Explain why.',
-  method: ['Choose an intensity and select “Run session”.', 'Study the graphs of oxygen uptake and lactic acid against time.', 'Record the oxygen debt, the highest lactic acid concentration and the recovery time.', 'Run all three intensities and compare.'],
-  need: (inv) => (inv.runs || []).length >= 3,
-  needText: 'Run all three sessions.',
+// ------------------------------------------------------------------------------------------------ 4 · antibiotic resistance
+const INV4 = {
+  id: 'resistance', aim: 'To model how the proportion of antibiotic-resistant bacteria in a population changes when an antibiotic is used, compared with when it is not.',
+  vars: { iv: 'Antibiotic used each generation, or not used', dv: 'Percentage of the bacteria that are resistant after each generation', cv: 'Starting population (1 % resistant); the antibiotic kills 80 % of susceptible and 5 % of resistant bacteria; same number of generations' },
+  predict: 'Predict: what will happen to the percentage of resistant bacteria if the antibiotic is used again and again?',
+  method: ['Select “With antibiotic” and record the percentage resistant for each generation.', 'Select “Without antibiotic” and do the same.', 'Plot both on the same graph.'],
+  need: (inv) => !!inv.withAb && !!inv.withoutAb,
+  needText: 'Run the model with and without the antibiotic.',
   model(app, inv, save) {
-    let sel = 'vigorous';
-    const box = h('div', {}), tbl = h('div', {});
-    const drawTable = () => {
-      const runs = inv.runs || [];
-      tbl.innerHTML = tableHTML(['Session', 'Oxygen debt / dm³', 'Highest lactic acid / mmol per dm³', 'Heart-rate recovery time / min'], Object.keys(DEBT_LEVELS).filter(k => runs.includes(k)).map(k => { const R = debtRun(k); return [k, r(R.debt.total, 1), r(R.peakLac, 1), R.recovery == null ? '> 24' : r(R.recovery, 1)]; }), 'Your results');
-    };
+    const out = h('div', {});
     const draw = () => {
-      const R = debtRun(sel), rest = steady(0).vo2;
-      box.innerHTML = '';
-      box.append(h('div', { html: lineChartSVG({ title: `Oxygen uptake: ${sel} session (exercise from 2 to 8 minutes)`, series: [{ name: 'Oxygen uptake / dm³ per min', ...LINE2[0], points: R.s.filter((_, i) => i % 2 === 0).map(x => [x.t, r(x.vo2, 2)]) }, { name: 'Resting uptake', ...LINE2[1], points: [[0, rest], [32, rest]] }], xMin: 0, xMax: 32, xStep: 4, yMin: 0, yMax: 3, yStep: 0.5, yLabel: 'O₂ uptake / dm³ per min', band: { x0: 2, x1: 8, label: 'exercise' } }) }),
-        h('div', { html: lineChartSVG({ title: 'Lactic acid in the blood', series: [{ name: 'Lactic acid / mmol per dm³', colour: '#e76624', dash: '', points: R.s.filter((_, i) => i % 2 === 0).map(x => [x.t, r(x.lactate, 2)]) }], xMin: 0, xMax: 32, xStep: 4, yMin: 0, yMax: 5, yStep: 1, yLabel: 'Lactic acid / mmol per dm³', band: { x0: 2, x1: 8, label: 'exercise' } }) }),
-        h('p', { class: 'small' }, `Oxygen debt (area between the uptake curve and the resting line after exercise): ${r(R.debt.total, 1)} dm³ of O₂. Highest lactic acid: ${r(R.peakLac, 1)} mmol/dm³.`));
-    };
-    const pick = h('select', { 'aria-label': 'Exercise intensity for the session', onchange: (e) => { sel = e.target.value; draw(); } }, Object.keys(DEBT_LEVELS).map(k => h('option', { value: k, selected: k === sel }, `${k[0].toUpperCase()}${k.slice(1)} exercise`)));
-    const run = h('button', { class: 'btn primary small', onclick: () => { save({ runs: [...new Set([...(inv.runs || []), sel])] }); draw(); drawTable(); } }, 'Run session');
-    draw(); drawTable();
-    return h('div', {}, h('div', { class: 'ec-row' }, pick, run), box, tbl);
-  },
-  qs: [
-    { id: 'inv5_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'How did the intensity of exercise affect the oxygen debt?',
-      options: [o('The more intense the exercise, the larger the oxygen debt', 1, 'Correct – vigorous exercise built up the most lactic acid.'), o('Intensity had no effect', 0, 'Compare the three values.'), o('Light exercise gave the largest debt', 0, 'Check your table.'), o('Only vigorous exercise caused any debt', 0, 'Even light exercise causes a small debt at the start.')] },
-    { id: 'inv5_q2', type: 'mcq', ao: 'AO1', marks: 1, prompt: 'What is the oxygen debt?',
-      options: [o('The amount of extra oxygen the body needs after exercise to react with the accumulated lactic acid and remove it from cells', 1, 'Correct (AQA definition).'), o('The oxygen the lungs could not breathe in because they were full', 0, 'No.'), o('Oxygen that the muscles give back after exercise', 0, 'Muscles store very little oxygen.'), o('Carbon dioxide that is waiting to be breathed out', 0, 'It is about oxygen.')] },
-    { id: 'inv5_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'After a run, a person’s extra oxygen uptake above resting was 0.9, 0.6, 0.3 and 0.1 dm³ in four consecutive minutes, then zero. Calculate the oxygen debt.', answer: 1.9, abs: 0.01, unit: 'dm³', solution: ['oxygen debt = total extra oxygen during recovery', '0.9 + 0.6 + 0.3 + 0.1 = 1.9 dm³'] },
-    { id: 'inv5_ht', type: 'short', ao: 'AO1', marks: 2, cmd: 'Describe', prompt: 'Higher Tier: describe how the lactic acid is removed after exercise. (2 marks)',
-      points: ['Blood flowing through the muscles transports the lactic acid to the liver', 'In the liver it is converted back into glucose'] },
-    { id: 'inv5_liver', type: 'mcq', ao: 'AO2', marks: 1, prompt: 'Higher Tier: why do heart rate and breathing rate stay high for some minutes after exercise has stopped?',
-      options: [o('Extra oxygen is still needed, and blood still has to carry lactic acid to the liver', 1, 'Correct – this is repaying the oxygen debt.'), o('The muscles are still contracting hard', 0, 'Exercise has stopped.'), o('The lungs are full of lactic acid', 0, 'Lactic acid is in the muscles and blood.'), o('The heart is tired', 0, 'Fatigue does not raise heart rate.')] },
-    { id: 'inv5_eval', type: 'short', ao: 'AO3', marks: 2, cmd: 'Evaluate', prompt: 'Give TWO limitations of using this model to draw conclusions about real people. (2 marks)',
-      points: ['Only one (fictional) person: fitness, age and body size affect the results', 'No repeats / no measurement variation', 'In reality the extra oxygen after exercise is used for more than removing lactic acid (e.g. restoring stores, cooling)', 'Lactic acid is measured in mmol per dm³ of blood, not inside the muscle cells'] }
-  ],
-  conclusion: 'Write a conclusion: how does the intensity of exercise affect the oxygen debt and recovery? Explain using anaerobic respiration.',
-  limits: ['A simplified model of one fictional person; values are typical, not measured.', 'At GCSE the oxygen debt is linked to removing lactic acid; in reality the extra oxygen after exercise also restores oxygen stores in blood and muscle, replaces energy stores and supports a raised body temperature (Beyond GCSE).', 'Real lactate is continually made and removed even at rest; the model only tracks the net amount.', 'Heart rate and breathing respond more smoothly in the model than in a real person.']
-};
-
-// ------------------------------------------------------------------------------------------------ 6 · lung volumes (spirometer)
-const SPIRO_STEPS = [
-  { id: 'tidal', label: 'Breathe normally (3 breaths)', desc: 'tidal breathing' },
-  { id: 'deepin', label: 'Breathe in as deeply as possible', desc: 'maximum inhalation' },
-  { id: 'deepout', label: 'Breathe out as far as possible', desc: 'maximum exhalation' }
-];
-/** volume of air in the lungs (dm³) along the spirometer trace, as [t (s), V] points, for the steps done so far */
-export function spiroTrace(done) {
-  const { TV, IRV, ERV, RV } = LUNG_VOLUMES, base = RV + ERV; // resting end-expiratory volume (FRC) = 2.4
-  const pts = []; let t = 0;
-  const push = (v) => { pts.push([r(t, 2), r(v, 3)]); };
-  push(base);
-  if (done.includes('tidal')) for (let b = 0; b < 3; b++) for (let i = 1; i <= 10; i++) { t += 0.5; push(base + TV * Math.sin(Math.PI * i / 10)); }
-  if (done.includes('deepin')) { for (let i = 1; i <= 8; i++) { t += 0.5; push(base + (TV + IRV) * Math.sin(Math.PI / 2 * i / 8)); } for (let i = 1; i <= 8; i++) { t += 0.5; push(base + (TV + IRV) * Math.cos(Math.PI / 2 * i / 8)); } }
-  if (done.includes('deepout')) { for (let i = 1; i <= 8; i++) { t += 0.5; push(base - ERV * Math.sin(Math.PI / 2 * i / 8)); } for (let i = 1; i <= 8; i++) { t += 0.5; push(base - ERV * Math.cos(Math.PI / 2 * i / 8)); } }
-  return pts;
-}
-const INV6 = {
-  id: 'volumes', aim: 'To use a spirometer trace to measure tidal volume and vital capacity, and to calculate the volume of air breathed per minute.',
-  vars: { iv: 'Type of breath (normal, deepest breath in, deepest breath out)', dv: 'Volume of air in the lungs (dm³) shown on the trace', cv: 'The same fictional person, sitting at rest; nose clip; same spirometer' },
-  predict: 'Predict: how many times bigger than a normal breath do you think your deepest possible breath is?',
-  method: ['Select each breathing instruction in turn to build the trace.', 'Use the grid to read the tidal volume (the height of one normal breath).', 'Read the vital capacity (from the deepest breath out to the deepest breath in).', 'Count the normal breaths per minute and calculate the volume breathed per minute.'],
-  need: (inv) => SPIRO_STEPS.every(s => (inv.steps || []).includes(s.id)),
-  needText: 'Record all three types of breath.',
-  model(app, inv, save) {
-    const box = h('div', {});
-    const draw = () => {
-      const done = inv.steps || [];
-      box.innerHTML = '';
-      const pts = spiroTrace(done), xMax = Math.max(16, Math.ceil(pts[pts.length - 1][0] / 4) * 4);
-      box.append(h('div', { class: 'ec-row' }, SPIRO_STEPS.map(s => h('button', { class: `btn small ${done.includes(s.id) ? '' : 'primary'}`, disabled: done.includes(s.id), onclick: () => { save({ steps: [...done, s.id] }); draw(); } }, done.includes(s.id) ? `${s.label} ✓` : s.label))),
-        h('div', { html: lineChartSVG({ title: 'Spirometer trace (volume of air in the lungs)', series: [{ name: 'Lung volume / dm³', ...LINE2[0], points: pts }], xMin: 0, xMax, xStep: 4, xLabel: 'Time / s', yMin: 0, yMax: 6.5, yStep: 0.5, yLabel: 'Volume in lungs / dm³', band: [0, LUNG_VOLUMES.RV, 'residual volume (never breathed out)'] }) }),
-        h('p', { class: 'small muted' }, `At rest this person takes ${12} breaths per minute. The bottom ${LUNG_VOLUMES.RV} dm³ (residual volume) always stays in the lungs and cannot be measured with a spirometer.`));
+      out.innerHTML = '';
+      const runs = [inv.withAb && ['With antibiotic', resistanceSelection({ generations: 8, antibiotic: true })], inv.withoutAb && ['Without antibiotic', resistanceSelection({ generations: 8, antibiotic: false })]].filter(Boolean);
+      if (!runs.length) return;
+      out.append(h('div', { html: tableHTML(['Generation', ...runs.map(([n]) => `${n}: % resistant`)], runs[0][1].map((row, i) => [row.gen, ...runs.map(([, rr]) => rr[i].pctResistant)]), 'Percentage of bacteria that are resistant (simulated)') }));
+      out.append(h('div', { html: lineChartSVG({ title: 'Percentage resistant against generation', series: runs.map(([name, rr], k) => ({ name, ...LINE2[k], points: rr.map(x => [x.gen, x.pctResistant]) })), xMax: 8, xStep: 1, xLabel: 'Generation', yMax: 100, yStep: 20, yLabel: 'Percentage resistant', markers: true }) }));
     };
     draw();
-    return box;
+    return h('div', {}, h('div', { class: 'ec-row' }, h('button', { class: 'btn primary small', onclick: () => { save({ withAb: true }); draw(); } }, 'With antibiotic'), h('button', { class: 'btn small', onclick: () => { save({ withoutAb: true }); draw(); } }, 'Without antibiotic')), out);
   },
   qs: [
-    { id: 'inv6_tv', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Use the trace', prompt: 'Use the trace: what is the tidal volume (the volume of one normal breath)?', answer: LUNG_VOLUMES.TV, abs: 0.06, unit: 'dm³', solution: ['Each normal breath rises from 2.4 to 2.9 dm³', 'tidal volume = 2.9 − 2.4 = 0.5 dm³'] },
-    { id: 'inv6_vc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Use the trace', prompt: 'Use the trace: what is the vital capacity (from the deepest breath out to the deepest breath in)?', answer: VC, abs: 0.11, unit: 'dm³', solution: [`highest point = ${r(LUNG_VOLUMES.RV + LUNG_VOLUMES.ERV + LUNG_VOLUMES.TV + LUNG_VOLUMES.IRV, 1)} dm³; lowest point = ${LUNG_VOLUMES.RV} dm³`, `vital capacity = ${r(TLC, 1)} − ${LUNG_VOLUMES.RV} = ${VC} dm³`] },
-    { id: 'inv6_mv', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'This person takes 12 breaths per minute at rest. Calculate the volume of air they breathe in per minute.', answer: 6, abs: 0.05, unit: 'dm³ per minute', solution: ['12 breaths × 0.5 dm³ = 6 dm³ per minute'] },
-    { id: 'inv6_q1', type: 'mcq', ao: 'AO2', marks: 1, prompt: 'During exercise, which change lets the person take in more air per minute?',
-      options: [o('Both a faster breathing rate and a larger volume per breath (using some of the spare capacity above a normal breath)', 1, 'Correct.'), o('Only the breathing rate increases; the volume of each breath stays the same', 0, 'Breaths also get deeper.'), o('The vital capacity increases during each exercise session', 0, 'Vital capacity is a fixed maximum for that person.'), o('The residual volume is breathed out', 0, 'It always stays in the lungs.')] },
-    { id: 'inv6_rv', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Beyond GCSE: why can a spirometer not measure the residual volume?',
-      options: [o('Residual volume is the air that stays in the lungs even after the deepest breath out, so it never passes through the spirometer', 1, 'Correct – it is measured by other methods.'), o('It is too small to measure', 0, 'It is about 1.2 dm³.'), o('It is made of carbon dioxide', 0, 'It is ordinary alveolar air.'), o('It only exists during exercise', 0, 'It is always there.')] },
-    { id: 'inv6_eval', type: 'short', ao: 'AO3', marks: 2, cmd: 'Evaluate', prompt: 'A student says: “Tall people have a bigger vital capacity.” Describe how you could test this fairly. (2 marks)',
-      points: ['Measure the height and vital capacity of many people (a large sample)', 'Repeat each vital-capacity measurement and use the mean / the best of three', 'Control other variables, e.g. similar age, same sex or same fitness, none with a lung condition', 'Plot a scatter graph to look for a correlation'] }
+    { id: 'inv4_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'What happens to the percentage of resistant bacteria when the antibiotic is used each generation?',
+      options: [o('It rises until almost all the bacteria are resistant', 1, 'Correct.'), o('It falls to zero', 0, 'The susceptible ones are killed, not the resistant ones.'), o('It stays at 1 %', 0, 'Look at the table.'), o('It rises, then all the bacteria die', 0, 'The resistant ones survive and reproduce.')] },
+    { id: 'inv4_q2', type: 'order', ao: 'AO1', marks: 2, prompt: 'Put the stages of the development of resistance in order.',
+      items: ['A random mutation makes a bacterium resistant', 'The antibiotic kills the susceptible bacteria', 'The resistant bacteria survive and reproduce', 'Their offspring inherit the resistance', 'The population of the resistant strain rises'] },
+    { id: 'inv4_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: (() => { const rr = resistanceSelection({ generations: 8, antibiotic: true }); return `With the antibiotic, ${rr[2].pctResistant} % were resistant at generation 2 and ${rr[4].pctResistant} % at generation 4. Calculate the increase in percentage points.`; })(),
+      answer: (() => { const rr = resistanceSelection({ generations: 8, antibiotic: true }); return r(rr[4].pctResistant - rr[2].pctResistant); })(), abs: 0.15, unit: 'percentage points', solution: ['generation 4 value − generation 2 value'] },
+    { id: 'inv4_q3', type: 'short', ao: 'AO3', marks: 3, cmd: 'Evaluate', prompt: 'Use your results to explain why doctors are asked not to prescribe antibiotics for non-serious or viral infections. (3 marks)',
+      points: ['Every use of an antibiotic kills susceptible bacteria and leaves resistant ones', 'Resistant bacteria then reproduce, so resistance becomes more common (natural selection)', 'Antibiotics have no effect on viruses, so using them for viral infections gives no benefit but still selects for resistance', 'Without the antibiotic, resistance does not increase (in the model it falls slightly)'] }
   ],
-  conclusion: 'Write a conclusion: how much of the lungs’ capacity is used in a normal breath, and how is the spare capacity useful in exercise?',
-  limits: ['A smooth, idealised trace from one fictional adult; a real trace is irregular and drifts as oxygen is used up from a real spirometer.', 'Lung volumes vary with height, age, sex and fitness.', 'Residual volume cannot be measured with a spirometer (Beyond GCSE).']
+  conclusion: 'Write a conclusion describing how using the antibiotic changes the population, and explain it in terms of natural selection.',
+  limits: ['The population is fixed at 10 000 bacteria; real populations grow and shrink.', 'Resistance is all-or-nothing and the kill fractions are fixed.', 'In the body the immune system also kills bacteria; the model ignores it.', 'All data are simulated.']
 };
 
-// ------------------------------------------------------------------------------------------------ comparison: exchange surfaces
-export const SURFACES = [
-  { id: 'lungs', name: 'Lungs (alveoli)', area: 'Millions of alveoli: about 70 m² in an adult', thin: 'Alveolar wall and capillary wall: each one cell thick (< 1 µm in total)', blood: 'Dense capillary network', vent: 'Breathing replaces the air', what: 'O₂ in, CO₂ out' },
-  { id: 'intestine', name: 'Small intestine (villi)', area: 'Villi, and microvilli on their cells', thin: 'Wall of each villus is one cell thick', blood: 'Capillaries in each villus', vent: 'Food moves along (peristalsis)', what: 'Products of digestion absorbed' },
-  { id: 'gills', name: 'Fish gills', area: 'Many filaments, each with many thin lamellae', thin: 'Lamellae are thin', blood: 'Many capillaries; blood flows opposite to the water', vent: 'Water is pumped over the gills', what: 'O₂ in, CO₂ out' },
-  { id: 'roots', name: 'Plant roots', area: 'Root hair cells', thin: 'Thin cell wall and membrane', blood: '– (xylem carries water away)', vent: '–', what: 'Water and mineral ions absorbed' },
-  { id: 'leaves', name: 'Leaves', area: 'Broad, flat leaves; air spaces inside', thin: 'Thin leaves; short distance to cells', blood: '– (veins)', vent: 'Stomata open and close', what: 'CO₂ in, O₂ and water vapour out' }
-];
-const EXCH = {
-  id: 'exchange', aim: 'To compare exchange surfaces in different organisms and to explain why large, multicellular organisms need them, using surface area to volume ratio.',
-  vars: { iv: 'Side length of a cube-shaped model organism (cm)', dv: 'Surface area to volume ratio', cv: 'Shape (always a cube)' },
-  predict: 'Predict: what happens to the surface area to volume ratio as an organism gets bigger?',
-  method: ['Change the side length of the cube and select “Record” for at least THREE sizes.', 'Compare your ratios.', 'Study the table of exchange surfaces: what do they all have in common?'],
-  need: (inv) => sortedKeys(inv.rows).length >= 3,
-  needText: 'Record the ratio for at least three cube sizes.',
+// ------------------------------------------------------------------------------------------------ 5 · clinical trials
+const INV5 = {
+  id: 'trial', aim: 'To find out how the design of a clinical trial (placebo, double-blind, random allocation) affects the result for a new drug.',
+  vars: { iv: 'Trial design: placebo or no treatment; blinded or not; random or non-random allocation', dv: 'Difference in the percentage of patients who recover (drug group − comparison group)', cv: 'Number of patients (100 per group); the same drug; the same illness' },
+  predict: 'Predict: will removing the placebo or the blinding make the drug look better or worse than it really is?',
+  method: ['Run the fair design: placebo, double-blind, random allocation.', 'Then change ONE feature at a time and run again.', 'Compare the difference between the groups each time. (The drug’s true effect in the model is +20 percentage points.)'],
+  need: (inv) => Object.keys(inv.rows || {}).length >= 3 && !!(inv.rows || {}).fair,
+  needText: 'Run the fair design and at least two other designs.',
   model(app, inv, save) {
-    let s = 1;
-    const out = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' }), tbl = h('div', {});
-    const show = () => {
-      out.textContent = `Side ${s} cm: surface area = 6 × ${s} × ${s} = ${6 * s * s} cm² · volume = ${s}³ = ${s ** 3} cm³ · ratio = ${r(cubeSAV(s), 2)} : 1`;
-      const rows = inv.rows || {};
-      tbl.innerHTML = tableHTML(['Side / cm', 'Surface area / cm²', 'Volume / cm³', 'SA : V'], sortedKeys(rows).map(k => [k, 6 * k * k, k ** 3, `${rows[k]} : 1`]), 'Your results');
-    };
-    const rec = h('button', { class: 'btn primary small', onclick: () => { save({ rows: { ...(inv.rows || {}), [s]: r(cubeSAV(s), 2) } }); show(); } }, 'Record');
+    const opts = { usePlacebo: true, blinded: true, randomised: true };
+    const tbl = h('div', {});
+    const key = () => (opts.usePlacebo && opts.blinded && opts.randomised) ? 'fair' : `${opts.usePlacebo ? 'P' : 'noP'}-${opts.blinded ? 'B' : 'noB'}-${opts.randomised ? 'R' : 'noR'}`;
+    const desc = (k) => k === 'fair' ? 'Placebo · double-blind · random' : k.replace('noP', 'no placebo').replace('noB', 'not blind').replace('noR', 'not random').replace(/-P\b|^P-/, 'placebo-').replace(/-B\b/, '-blind').replace(/-R$/, '-random');
+    const show = () => { const rows = inv.rows || {}; tbl.innerHTML = tableHTML(['Design', 'Drug group recovered / %', 'Comparison group recovered / %', 'Difference / percentage points', 'Side effects: drug / comparison'], Object.keys(rows).map(k => [desc(k), rows[k].a, rows[k].b, rows[k].diff, `${rows[k].advA} / ${rows[k].advB}`]), 'Results (simulated)'); };
+    const chk = (label, k) => { const c = h('input', { type: 'checkbox', checked: '' }); c.addEventListener('change', () => { opts[k] = c.checked; }); return h('label', { class: 'small' }, c, ' ', label); };
+    const run = h('button', { class: 'btn primary small', onclick: () => { const t = clinicalTrial({ ...opts }); save({ rows: { ...(inv.rows || {}), [key()]: { a: t.groups[0].pct, b: t.groups[1].pct, diff: t.difference, advA: t.groups[0].adverse, advB: t.groups[1].adverse } } }); show(); } }, 'Run trial');
     show();
-    return h('div', {}, slider('Side length of the cube, cm', 1, 10, 1, s, ' cm', (x) => { s = x; show(); }), rec, out, tbl,
-      h('div', { html: tableHTML(['Exchange surface', 'Large surface area', 'Short distance (thin)', 'Transport / blood supply', 'Keeps the gradient by…', 'Exchanges'], SURFACES.map(x => [x.name, x.area, x.thin, x.blood, x.vent, x.what]), 'Comparing exchange surfaces') }),
-      h('p', { class: 'small muted' }, 'Single-celled organisms have a large surface area to volume ratio, so diffusion across the cell membrane is enough. In large multicellular organisms the ratio is small and the distance to the middle is long, so they need exchange surfaces and a transport system.'));
+    return h('div', {}, h('div', { class: 'ec-row' }, chk('Comparison group gets a placebo', 'usePlacebo'), chk('Double-blind', 'blinded'), chk('Random allocation', 'randomised'), run), tbl);
   },
-  qs: EXCHANGE_QUESTIONS,
-  conclusion: 'Write a conclusion: why do large organisms need specialised exchange surfaces, and what features make them effective?',
-  limits: ['Real organisms are not cubes; the cube only shows the trend.', 'Surface areas in the table are typical values.', 'Exchange also depends on how much each organism needs (its rate of respiration).']
+  qs: [
+    { id: 'inv5_q1', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'Why is a placebo given to the comparison group?',
+      options: [o('Some patients improve just because they think they are being treated; a placebo shows how big that effect is', 1, 'Correct.'), o('To make the comparison group ill', 0, 'No.'), o('Because the placebo contains a small amount of the drug', 0, 'A placebo contains no drug.'), o('To test for side effects of the drug', 0, 'Side effects of the drug are measured in the drug group.')] },
+    { id: 'inv5_q2', type: 'mcq', ao: 'AO3', marks: 1, prompt: 'In a double-blind trial, who knows which patients receive the drug?',
+      options: [o('Neither the doctors nor the patients, until the trial is complete', 1, 'Correct.'), o('Only the doctors', 0, 'That is single-blind.'), o('Only the patients', 0, 'No.'), o('Everybody', 0, 'That is an open trial.')] },
+    { id: 'inv5_calc', type: 'calc', ao: 'AO2', marks: 1, cmd: 'Calculate', prompt: 'In a trial, 65 of 100 patients given the drug recovered and 44 of 100 given the placebo recovered. Calculate the difference in percentage recovered.', answer: 21, abs: 0.05, unit: 'percentage points', solution: ['65 % − 44 % = 21 percentage points'] },
+    { id: 'inv5_q3', type: 'short', ao: 'AO3', marks: 3, cmd: 'Evaluate', prompt: 'Use your results to evaluate why new drugs are tested in double-blind, randomised trials with a placebo. (3 marks)',
+      points: ['Without a placebo, the drug group may improve partly because of the placebo effect, so the drug looks better than it is', 'If doctors know who had the drug, their judgement can bias the results', 'Non-random allocation can put healthier/younger patients in one group', 'The fair design gives the closest result to the drug’s true effect / results are valid'] }
+  ],
+  conclusion: 'Write a conclusion: which design gave the most trustworthy result, and why?',
+  limits: ['The true effect of the drug is set in the model (+20 points); in a real trial it is unknown.', 'One trial of 100 patients per group; real trials are repeated and peer reviewed.', 'Preclinical testing (cells, tissues, animals) and dose-finding are not modelled.', 'All data are simulated for fictional patients.']
 };
 
-export const INVS = { ventilation: INV1, diffusion: INV2, exercise: INV3, yeast: INV4, debt: INV5, volumes: INV6, exchange: EXCH };
+export const INVS = { transmission: INV1, response: INV2, coverage: INV3, resistance: INV4, trial: INV5 };
 
 /** finished when: data requirement met, a conclusion written, and every question that counts on this pathway answered */
 export function invComplete(d, id) {
@@ -395,7 +225,7 @@ export function openInvestigation(app, id) {
   autosave(evalTa, (v) => save({ evaluation: v }));
   const optional = !expeditionOf(store.data).investigations.includes(id);
   const content = h('div', { class: 'inv' },
-    h('p', { class: 'inv-badge small' }, h('strong', {}, id === 'exchange' ? 'Comparison activity' : 'Virtual investigation'), ' – a simulation using the expedition’s respiration model. It is NOT an AQA required practical (topic 4.4.2 has none). ', optional ? 'Optional in your current expedition.' : ''),
+    h('p', { class: 'inv-badge small' }, h('strong', {}, 'Virtual investigation'), ' – a simulation using the expedition’s infection model. It is NOT an AQA required practical (topic 4.3 has none). All data are simulated. ', optional ? 'Optional in your current expedition.' : ''),
     h('section', {}, h('h3', {}, 'Aim'), h('p', {}, I.aim)),
     h('section', {}, h('h3', {}, 'Variables'), h('ul', { class: 'small' }, h('li', {}, h('strong', {}, 'Independent: '), I.vars.iv), h('li', {}, h('strong', {}, 'Dependent: '), I.vars.dv), h('li', {}, h('strong', {}, 'Control: '), I.vars.cv))),
     h('section', {}, h('h3', {}, 'Prediction'), h('label', { class: 'small' }, I.predict), pred),
@@ -415,14 +245,11 @@ export function openInvestigationMenu(app) {
   let m;
   const item = (id, desc) => h('button', { class: 'station-btn', onclick: () => { m.close(); openInvestigation(app, id); } },
     h('span', {}, h('strong', {}, INV_NAMES[id], invDone(d, id) ? ' ✓' : ''), h('br'), h('span', { class: 'small muted' }, desc, ex.investigations.includes(id) ? '' : ' · optional in this expedition')));
-  m = openModal({ title: 'Investigations and activities', wide: true, content: h('div', {},
-    h('p', { class: 'small muted' }, 'Six VIRTUAL investigations and one comparison activity. None is an AQA required practical. All results come from the same respiration model as the 3D scenes.'),
-    h('h3', {}, 'Virtual investigations'),
+  m = openModal({ title: 'Investigations', wide: true, content: h('div', {},
+    h('p', { class: 'small muted' }, 'Five VIRTUAL investigations. None is an AQA required practical. All results come from the same infection model as the tracker and the 3D scenes, for fictional people.'),
     h('div', { class: 'station-grid' },
-      item('ventilation', 'KS3: volume and pressure in a model chest (bell-jar / syringe model)'), item('diffusion', 'Surface area, distance and gradient in the alveoli (MS 1c)'),
-      item('exercise', 'Exercise, heart rate and breathing rate; repeats and anomalies (WS 3.5)'), item('yeast', 'Temperature and fermentation in yeast; optimum and denaturing (WS 2.2)'),
-      item('debt', 'Oxygen debt, lactic acid and recovery (includes Higher Tier)'), item('volumes', 'Spirometer trace: tidal volume, vital capacity, volume per minute (MS 1a)')),
-    h('h3', {}, 'Comparison'),
-    h('div', { class: 'station-grid' }, item('exchange', 'Lungs, villi, gills, roots and leaves; surface area to volume ratio'))) });
+      item('transmission', 'KS3: how contacts affect the spread of a disease in a simulated town'), item('response', 'Primary and secondary antibody responses (MS 4a)'),
+      item('coverage', 'Vaccination coverage and how many are infected; repeats (WS 3.5)'), item('resistance', 'Natural selection of antibiotic-resistant bacteria'),
+      item('trial', 'Placebos, double-blind and random allocation in a clinical trial (WS 2.2)'))) });
 }
 export { INVESTIGATIONS };

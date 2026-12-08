@@ -32,7 +32,7 @@ export class AudioEngine {
   /** ambience: quiet room tone in the lab, a soft low hum inside cells (illustrative, not real cell sounds) */
   update(envId, dt) {
     if (!this.enabled || !this.ctx) return;
-    const lab = envId === 'lab';
+    const lab = ['pathlab', 'medlab', 'mab', 'population', 'plant', 'body'].includes(envId);
     this.ambGain.gain.setTargetAtTime(lab ? 0.05 : 0.1, this.ctx.currentTime, 0.4);
     this.ambFilter.frequency.setTargetAtTime(lab ? 500 : 240, this.ctx.currentTime, 0.4);
   }

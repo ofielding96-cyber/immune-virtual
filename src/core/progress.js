@@ -70,25 +70,27 @@ const ft = (d, id) => fieldTaskComplete(d, FIELD_TASKS.find(t => t.id === id));
 const visitedAll = (d, ids) => ids.every(id => d.visited[stopIdx(id)]);
 
 // Badges reward demonstrated understanding (correct answers, completed tasks), not just clicking.
-// Badges that depend on Higher Tier content say so; on the Foundation pathway the HT parts are not required.
+// Biology-only and Higher Tier parts count only on pathways that include them (see curriculum.js).
 const isHT = (d) => pathwayOf(d).counts.includes('ht');
 export const BADGES = [
-  { id: 'airway', name: 'Airway Explorer', icon: '🫁', desc: 'Follow the air from the whole body down the trachea, past the cilia and along the bronchioles to the alveoli, use the scale steps, and order the airways correctly.',
-    check: d => visitedAll(d, ['t_body', 'a_trachea', 'e_cilia', 'a_bronchiole', 'a_terminal']) && !!d.flags.scaleStepped && correct(d, 'ai_q1') },
-  { id: 'ventilation', name: 'Ventilation Specialist', icon: '🌬', desc: 'Take control of a breath, complete the breathing challenge and run the ventilation model.',
-    check: d => ft(d, 'ft_breathe') && challengeDone(d, 'cp_mech') && invDone(d, 'ventilation') },
-  { id: 'alveolar', name: 'Alveolar Investigator', icon: '🔬', desc: 'Discover the three main adaptations of the alveoli (surface area, thin walls, capillaries), correctly calculate a surface area to volume ratio and finish the alveoli challenge.',
-    check: d => has(d, ['h_al_sa', 'h_al_thin', 'h_al_cap']) && correct(d, 'al_q3') && challengeDone(d, 'cp_alv') },
-  { id: 'diffusion', name: 'Diffusion Detective', icon: '🔎', desc: 'Complete the alveolar diffusion investigation and the barrier challenge, and switch between the oxygen and carbon dioxide pathways.',
-    check: d => invDone(d, 'diffusion') && challengeDone(d, 'cp_cross') && !!d.flags.pathSwitched },
-  { id: 'courier', name: 'Oxygen Courier', icon: '🩸', desc: 'Follow the gas tracker through at least seven stages of the pathway and put the route from the lungs to the muscle in the correct order.',
-    check: d => !!d.flags.trackerStages && Object.keys(d.flags.trackerStages).length >= 7 && correct(d, 'de_q1') },
-  { id: 'mito', name: 'Mitochondrial Explorer', icon: '⚡', desc: 'Find the mitochondria in a muscle fibre and the aerobic respiration reaction, meet the molecules of the equation and complete its word equation.',
-    check: d => has(d, ['h_mf_mito', 'h_mi_aerobic']) && ft(d, 'ft_atoms') && correct(d, 'mi_q2') },
-  { id: 'ferment', name: 'Fermentation Scientist', icon: '🍞', desc: 'Spot the products of anaerobic respiration, complete the yeast investigation and match the products to each organism.',
-    check: d => ft(d, 'ft_anaer') && invDone(d, 'yeast') && correct(d, 'an_q3') },
-  { id: 'exercise', name: 'Exercise Physiologist', icon: '🏃', desc: 'Complete the exercise and oxygen debt investigations and the exercise lab challenge (Higher Tier items count only on the Higher and Advanced pathways).',
-    check: d => invDone(d, 'exercise') && invDone(d, 'debt') && challengeDone(d, 'cp_lab') }
+  { id: 'barrier', name: 'Barrier Explorer', icon: '🛡', desc: 'Find the four non-specific barriers (skin, nose, trachea and bronchi, stomach), watch bacteria get in through a cut, and finish the defences challenge.',
+    check: d => ft(d, 'ft_barriers') && has(d, ['h_wound', 'h_acid']) && challengeDone(d, 'cp_defence') },
+  { id: 'detective', name: 'Pathogen Detective', icon: '🔍', desc: 'Identify the four kinds of pathogen, read the bacterial and viral casebook entries and complete the pathogen lab challenge.',
+    check: d => ft(d, 'ft_pathogens') && has(d, ['h_bact_diseases', 'h_viral_diseases']) && challengeDone(d, 'cp_lab') },
+  { id: 'infection', name: 'Infection Investigator', icon: '🦠', desc: 'Follow the infection tracker through at least five stages, watch bacteria multiply and a virus replicate, and complete the infection challenge.',
+    check: d => !!d.flags.trackerStages && Object.keys(d.flags.trackerStages).length >= 5 && has(d, ['h_in_multiply', 'h_vi_replicate']) && challengeDone(d, 'cp_infect') },
+  { id: 'phagocyte', name: 'Phagocyte Specialist', icon: '⚪', desc: 'Look inside a phagocyte as it digests a bacterium and put the stages of phagocytosis in order.',
+    check: d => ft(d, 'ft_phago') && challengeDone(d, 'cp_phago') },
+  { id: 'antibody', name: 'Antibody Architect', icon: '🧷', desc: 'Show that antibodies only bind to the antigen they fit, find agglutination and antitoxins, and complete the antibody challenge.',
+    check: d => ft(d, 'ft_match') && has(d, ['h_ab_agglut', 'h_ab_antitoxin']) && challengeDone(d, 'cp_antibody') },
+  { id: 'immunity', name: 'Immunity Expert', icon: '💉', desc: 'Complete the primary and secondary response investigation and the vaccination challenge.',
+    check: d => invDone(d, 'response') && challengeDone(d, 'cp_vaccine') },
+  { id: 'resistance', name: 'Resistance Researcher', icon: '🧫', desc: 'Complete the antibiotic resistance investigation and answer the question on why antibiotics do not work against viruses.',
+    check: d => invDone(d, 'resistance') && has(d, ['h_md_resist', 'h_md_reduce']) && correct(d, 'md_q3') },
+  { id: 'medical', name: 'Medical Scientist', icon: '⚕', desc: 'Complete the clinical trial investigation and the medicines challenge; on the Higher and Advanced pathways, also run the pregnancy test model.',
+    check: d => invDone(d, 'trial') && challengeDone(d, 'cp_medicine') && (!isHT(d) || ft(d, 'ft_preg')) },
+  { id: 'plant', name: 'Plant Protector', icon: '🌿', desc: 'Diagnose the four plant problems in the garden and complete the plant challenge (Biology only).',
+    check: d => ft(d, 'ft_plant') && challengeDone(d, 'cp_plant') }
 ];
 
 export function evaluateBadges(store) {
@@ -107,11 +109,10 @@ export function certificateReady(d) {
   sc.exam.forEach(s => { if (!examSectionDone(d, s)) missing.push(`Exam practice: ${s.title}`); });
   return { ready: missing.length === 0, missing, mode: sc.ex };
 }
-// The six virtual investigations (none is an AQA required practical) and the exchange-surfaces comparison.
+// The five virtual investigations (none is an AQA required practical).
 export const INV_NAMES = {
-  ventilation: 'Investigation 1: Modelling ventilation (KS3)', diffusion: 'Investigation 2: Alveolar diffusion', exercise: 'Investigation 3: The effect of exercise',
-  yeast: 'Investigation 4: Yeast fermentation', debt: 'Investigation 5: Oxygen debt and recovery', volumes: 'Investigation 6: Lung volumes',
-  exchange: 'Comparing exchange surfaces'
+  transmission: 'Investigation 1: How diseases spread (KS3)', response: 'Investigation 2: Primary and secondary responses', coverage: 'Investigation 3: Vaccination coverage',
+  resistance: 'Investigation 4: Antibiotic resistance', trial: 'Investigation 5: Designing a clinical trial'
 };
-export const INVESTIGATIONS = ['ventilation', 'diffusion', 'exercise', 'yeast', 'debt', 'volumes'];
-export const ACTIVITIES = ['exchange'];
+export const INVESTIGATIONS = ['transmission', 'response', 'coverage', 'resistance', 'trial'];
+export const ACTIVITIES = [];

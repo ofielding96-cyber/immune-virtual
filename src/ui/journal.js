@@ -9,7 +9,6 @@ import { computeProgress, checkpointStatus, BADGES, examSectionDone, invDone, ch
 import { pathwayOf, vocabClass, vocabBio, CLS, hotspotOptional, HOTSPOT_CLASS } from '../content/curriculum.js';
 import { printReport, downloadReport, openCertificate, aoBreakdown } from './report.js';
 import { openInvestigation, INVS } from './investigations.js';
-import { AIR } from '../sim/respiration.js';
 import { SPECIMENS } from './scale.js';
 
 const VL = Object.fromEntries(Object.entries(VOCAB).map(([k, v]) => [k.toLowerCase(), v]));
@@ -20,38 +19,40 @@ export function highlightVocab(text) {
 }
 
 export const OBS_PROMPTS = {
-  cp_breath: 'Which structures does air pass through on its way to the lungs? What is the difference between breathing, gas exchange and respiration?',
-  cp_mech: 'What did the diaphragm, ribs, volume and pressure do when you breathed in and out? What changed during exercise?',
-  cp_air: 'How do the airways branch? How do cilia and mucus keep the lungs clean, and what does smoke do to them?',
-  cp_alv: 'Which features of the alveoli make gas exchange efficient? Link each feature to its effect.',
-  cp_cross: 'Which way did oxygen and carbon dioxide move across the barrier, and why? What did haemoglobin do?',
-  cp_deliver: 'Describe the route oxygen takes from the lungs to a muscle cell. What happens in the muscle capillaries?',
-  cp_mito: 'Where does aerobic respiration happen? Compare aerobic and anaerobic respiration in muscle and in yeast.',
-  cp_lab: 'What happened to heart rate, breathing rate and lactic acid during exercise and recovery? Why?'
+  cp_defence: 'Which non-specific defences did you find, and how does each one stop pathogens getting in? What happened when the skin was cut?',
+  cp_lab: 'Compare the four kinds of pathogen: their size, structure and one disease each causes. How is each disease spread?',
+  cp_infect: 'How do bacteria and viruses each make us feel ill? Why are there no symptoms at first?',
+  cp_phago: 'Describe the stages of phagocytosis in order. Why is it called non-specific?',
+  cp_antibody: 'Why does an antibody bind to only one antigen? What are agglutination and antitoxins?',
+  cp_vaccine: 'What does a vaccine contain, and why does it protect you? What did the population model show about herd immunity?',
+  cp_medicine: 'Why do antibiotics work on bacteria but not viruses? How does resistance develop, and how are new drugs tested?',
+  cp_mab: '(HT) How are monoclonal antibodies made? How does a pregnancy test use them?',
+  cp_plant: 'How did you identify each plant problem? Which defences did you find, and are they physical, chemical or mechanical?'
 };
 const STARTERS = ['I observed that…', 'This happens because…', 'This means that…', 'Compared with…', 'The evidence suggests…'];
 export const PREDICTIONS = [
-  { id: 'p1', q: 'Predict how the amounts of oxygen and carbon dioxide in exhaled air will differ from inhaled air. Will exhaled air contain any oxygen?' },
-  { id: 'p2', q: 'Predict which way oxygen and carbon dioxide will diffuse across the wall of an alveolus. What keeps this happening?' },
-  { id: 'p3', q: 'Predict what will happen to heart rate, breathing rate and breath volume when exercise gets harder. Explain why.' },
-  { id: 'p4', q: 'Predict what happens in muscle cells if they cannot get enough oxygen during vigorous exercise.' }
+  { id: 'p1', q: 'Predict how quickly the number of bacteria will rise in a cut if nothing stops them. Why might there be no symptoms for the first day or two?' },
+  { id: 'p2', q: 'Predict how the antibody response to a second infection by the same pathogen will differ from the first. Explain why.' },
+  { id: 'p3', q: 'Predict what will happen to the number of people infected in an outbreak as the percentage vaccinated increases.' },
+  { id: 'p4', q: 'Predict what will happen to the proportion of resistant bacteria if the same antibiotic is used again and again.' }
 ];
-export const SUMMARY_PROMPT = 'Summarise what you have learned about how oxygen gets from the air to your cells and how cells transfer energy: the structure of the breathing system, how breathing works (KS3), how the alveoli are adapted for gas exchange, how oxygen and carbon dioxide are transported, aerobic and anaerobic respiration (including in yeast), and how the body responds to exercise (HT: oxygen debt and the liver).';
+export const SUMMARY_PROMPT = 'Summarise what you have learned about how pathogens cause disease and how the body and medicine fight them: the four kinds of pathogen, how disease spreads, the non-specific defences, the white blood cells, vaccination, antibiotics and drug development, monoclonal antibodies (HT) and plant disease (Biology only).';
 
 // ---------- labelled diagrams: labels unlock as the matching hotspots are discovered ----------
 const DIAG = {
-  system: { title: 'The breathing system', note: 'Schematic, not to scale. Front view; the body’s right is on your left.',
-    svg: '<path d="M180 18 c-14 0 -22 10 -22 24 c0 12 8 22 22 22 c14 0 22 -10 22 -22 c0 -14 -8 -24 -22 -24z" fill="#ffffff08" stroke="#55687a"/>'
-      + '<path d="M180 62 V118 M180 118 l-26 18 M180 118 l26 18" stroke="#d7e2ec" stroke-width="5" fill="none" stroke-linecap="round"/>'
-      + '<path d="M150 112 c-30 4 -52 40 -52 82 c0 20 10 28 28 26 l34 -6 c6 -40 4 -70 -10 -102z" fill="#d88a8e55" stroke="#d88a8e"/><path d="M210 112 c30 4 52 40 52 82 c0 20 -10 28 -28 26 l-34 -6 c-6 -40 -4 -70 10 -102z" fill="#d88a8e55" stroke="#d88a8e"/>'
-      + '<path d="M180 160 c-14 0 -22 14 -16 30 l16 20 l16 -20 c6 -16 -2 -30 -16 -30z" fill="#b03a48" stroke="#e0606e"/>'
-      + '<path d="M86 228 q94 -36 188 0" stroke="#c98b5a" stroke-width="4" fill="none"/><path d="M98 120 q-8 50 -4 100 M262 120 q8 50 4 100" stroke="#e8dcc8" stroke-width="2" stroke-dasharray="6 6" fill="none"/>',
-    labels: [['h_nose', 'Nose and mouth', 180, 44, 280, 30], ['h_trachea_bronchi', 'Trachea', 180, 90, 40, 80], ['h_a_bronchi', 'Bronchus', 160, 132, 30, 125], ['h_lobes', 'Lung', 240, 170, 300, 150], ['h_heart', 'Heart', 182, 185, 300, 205], ['h_m_inhale', 'Diaphragm', 230, 222, 290, 240], ['h_breathing', 'Ribs and intercostal muscles', 98, 170, 20, 200]] },
-  alveolus: { title: 'An alveolus and its capillary', note: 'Schematic, not to scale: the real barrier is less than 1 µm thick. Red arrows = oxygen; grey arrows = carbon dioxide.',
-    svg: '<path d="M60 40 h40 v40 c-30 10 -50 40 -46 80 c4 50 50 80 110 76 c60 -4 100 -40 100 -90 c0 -50 -40 -80 -90 -76 c-20 -30 -24 -30 -24 -30 v-0" fill="#cfe6ff22" stroke="#9ec3ff" stroke-width="2"/>'
-      + '<path d="M40 210 c60 40 200 40 290 -20" stroke="#c0392b" stroke-width="16" fill="none" opacity=".75"/><ellipse cx="120" cy="226" rx="9" ry="5" fill="#e74c3c"/><ellipse cx="220" cy="222" rx="9" ry="5" fill="#e74c3c"/>'
-      + '<path d="M160 160 v40 m-5 -8 l5 8 l5 -8" stroke="#ff6b6b" stroke-width="2.5" fill="none"/><path d="M200 205 v-40 m-5 8 l5 -8 l5 8" stroke="#b8c2cc" stroke-width="2.5" fill="none"/>',
-    labels: [['h_al_cluster', 'Alveolus (air space)', 170, 110, 250, 40], ['h_a_terminal', 'Bronchiole', 80, 50, 120, 22], ['h_al_thin', 'Thin wall: one cell thick', 112, 190, 20, 120], ['h_al_moist', 'Moist lining', 260, 130, 290, 110], ['h_al_cap', 'Capillary', 300, 200, 300, 236], ['h_al_rbc', 'Red blood cell', 120, 226, 40, 240], ['h_br_diffuse', 'Diffusion: O₂ in, CO₂ out', 180, 180, 240, 170]] }
+  bacterium: { title: 'A bacterium and a virus (not to scale)', note: 'Schematic. A typical bacterium (≈ 2 µm) is about 10–20 times longer than a virus (≈ 100 nm); here the virus is drawn much larger than to scale.',
+    svg: '<rect x="30" y="70" width="190" height="90" rx="45" fill="#8fae5a33" stroke="#8fae5a" stroke-width="3"/><rect x="38" y="78" width="174" height="74" rx="37" fill="none" stroke="#5f7d34" stroke-dasharray="4 3"/>'
+      + '<path d="M70 115 c20 -25 40 25 60 0 c20 -25 40 25 50 0" stroke="#e8c84a" stroke-width="3" fill="none"/><circle cx="160" cy="95" r="8" fill="none" stroke="#e8c84a" stroke-width="2"/>'
+      + '<path d="M220 115 c20 10 30 -10 50 0 c20 10 30 -10 40 0" stroke="#8fae5a" stroke-width="2" fill="none"/>'
+      + '<circle cx="290" cy="190" r="26" fill="#3fb7a833" stroke="#3fb7a8" stroke-width="3"/><path d="M278 190 c6 -8 12 8 18 0 c4 -6 8 6 10 0" stroke="#e05a8a" stroke-width="2" fill="none"/>'
+      + '<g stroke="#3fb7a8" stroke-width="2">' + Array.from({ length: 10 }, (_, i) => { const a = i / 10 * Math.PI * 2; return `<line x1="${290 + Math.cos(a) * 26}" y1="${190 + Math.sin(a) * 26}" x2="${290 + Math.cos(a) * 34}" y2="${190 + Math.sin(a) * 34}"/>`; }).join('') + '</g>',
+    labels: [['h_bacteria', 'Bacterium: a cell (no nucleus)', 125, 70, 110, 35], ['h_toxins', 'Bacteria can produce toxins', 60, 150, 30, 215], ['h_virus', 'Virus: protein coat + genetic material', 290, 165, 230, 245 - 8], ['h_vi_replicate', 'Reproduces only inside cells', 315, 200, 250, 150]] },
+  defence: { title: 'White blood cells and antibodies', note: 'Schematic, not to scale. An antibody (≈ 12 nm) is about a thousand times smaller than a white blood cell (≈ 10 µm).',
+    svg: '<circle cx="85" cy="110" r="55" fill="#d9c6e833" stroke="#d9c6e8" stroke-width="3"/><path d="M60 95 c10 -15 25 -5 30 5 c8 -12 22 -8 20 8 c-4 16 -40 14 -50 -13z" fill="#7a5aa8"/>'
+      + '<rect x="122" y="100" width="22" height="12" rx="6" fill="#8fae5a"/><path d="M118 96 q18 -12 30 14" stroke="#d9c6e8" stroke-width="3" fill="none"/>'
+      + '<path d="M250 160 v-34 l-22 -26 m22 26 l22 -26" stroke="#5b9cf0" stroke-width="7" fill="none" stroke-linecap="round"/><polygon points="221,90 235,90 228,100" fill="#f2c94c"/><polygon points="265,90 279,90 272,100" fill="#f2c94c"/>'
+      + '<polygon points="228,72 221,86 235,86" fill="#f2994a"/><polygon points="272,72 265,86 279,86" fill="#f2994a"/>',
+    labels: [['h_ph_wbc', 'Phagocyte (white blood cell)', 60, 60, 30, 30], ['h_ph_engulf', 'Engulfs the pathogen', 135, 100, 150, 50], ['h_ph_digest', 'Pathogen digested', 120, 115, 110, 200], ['h_ab_antibody', 'Antibody (a protein)', 250, 150, 280, 200], ['h_ab_antigen', 'Antigen on the pathogen', 228, 76, 240, 30]] }
 };
 export function cellDiagram(key, found) {
   const D = DIAG[key];
@@ -128,15 +129,14 @@ export function openJournal(app, startTab = 'observations') {
       const d = store.data;
       return h('div', {},
         h('p', { class: 'small muted' }, 'Labels unlock as you discover each structure. Schematic diagrams (shapes simplified, not to scale).'),
-        h('div', { class: 'grid2' }, ['system', 'alveolus'].map(k => h('div', { class: 'card' }, h('h3', {}, DIAG[k].title), h('div', { html: cellDiagram(k, d.hotspots) }), h('p', { class: 'small muted' }, DIAG[k].note)))),
-        h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, 'Compare: inhaled and exhaled air (typical values, % by volume)'),
-          h('table', { class: 'data small' }, h('thead', {}, h('tr', {}, h('th', {}, 'Gas'), h('th', {}, 'Inhaled air'), h('th', {}, 'Exhaled air'))),
-            h('tbody', {}, [['Oxygen', AIR.inhaled.o2, AIR.exhaled.o2], ['Carbon dioxide', AIR.inhaled.co2, AIR.exhaled.co2], ['Nitrogen (not used)', '≈ 78', '≈ 78'], ['Water vapour', 'varies', 'more (saturated)']]
-              .map(r => h('tr', {}, r.map((c, i) => i ? h('td', {}, String(c)) : h('th', { scope: 'row' }, c)))))),
-          h('p', { class: 'small muted' }, 'Exhaled air still contains about 16 % oxygen – only about a quarter of the oxygen breathed in is absorbed at rest.')),
-        h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, 'Compare: aerobic and anaerobic respiration'),
-          h('table', { class: 'data small' }, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Aerobic'), h('th', {}, 'Anaerobic (muscle)'), h('th', {}, 'Anaerobic (yeast, plants)'))),
-            h('tbody', {}, [['Oxygen needed?', 'Yes', 'No', 'No'], ['Products', 'Carbon dioxide + water', 'Lactic acid', 'Ethanol + carbon dioxide'], ['Energy transferred per glucose', 'Much more', 'Much less (incomplete oxidation)', 'Much less'], ['Where (in cells)', 'Mostly mitochondria', 'Cytoplasm', 'Cytoplasm']]
+        h('div', { class: 'grid2' }, ['bacterium', 'defence'].map(k => h('div', { class: 'card' }, h('h3', {}, DIAG[k].title), h('div', { html: cellDiagram(k, d.hotspots) }), h('p', { class: 'small muted' }, DIAG[k].note)))),
+        h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, 'Compare: bacteria and viruses'),
+          h('table', { class: 'data small' }, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Bacteria'), h('th', {}, 'Viruses'))),
+            h('tbody', {}, [['Size', 'About 1–5 µm (visible with a light microscope)', 'About 20–300 nm (need an electron microscope)'], ['Living cells?', 'Yes: single-celled organisms', 'No: protein coat around genetic material'], ['Reproduce', 'Divide rapidly by themselves in the body', 'Only inside host cells, which they damage'], ['Make us ill by', 'Producing toxins that damage tissues', 'Damaging the cells they reproduce in'], ['Killed by antibiotics?', 'Yes (unless resistant)', 'No']]
+              .map(r => h('tr', {}, r.map((c, i) => i ? h('td', {}, c) : h('th', { scope: 'row' }, c))))))),
+        h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, 'Compare: the three ways white blood cells defend the body'),
+          h('table', { class: 'data small' }, h('thead', {}, h('tr', {}, h('th', {}, 'Process'), h('th', {}, 'Which cells'), h('th', {}, 'Specific?'))),
+            h('tbody', {}, [['Phagocytosis: engulfing and digesting pathogens', 'Phagocytes', 'No – any pathogen'], ['Producing antibodies', 'Lymphocytes', 'Yes – one antigen'], ['Producing antitoxins', 'Lymphocytes', 'Yes – one toxin']]
               .map(r => h('tr', {}, r.map((c, i) => i ? h('td', {}, c) : h('th', { scope: 'row' }, c))))))));
     },
     comparisons() {
@@ -196,16 +196,14 @@ export function openJournal(app, startTab = 'observations') {
     },
     investigations() {
       const ex = expeditionScope(store.data).ex;
-      return h('div', {}, h('p', { class: 'small muted' }, 'All results are virtual and simulated by the expedition’s respiration model. None of these is an AQA required practical.'),
+      return h('div', {}, h('p', { class: 'small muted' }, 'All results are virtual and simulated by the expedition’s infection, immunity, population and resistance models. None of these is an AQA required practical.'),
         ...Object.keys(INV_NAMES).map(x => { const inv = store.inv(x);
           const keys = Object.keys(inv.rows || {});
-          const data = x === 'ventilation' && keys.length ? `Volumes recorded: ${keys.join(', ')} cm³.`
-            : x === 'diffusion' && keys.length ? `${keys.length} results; lung situations tested: ${(inv.cases || []).join(', ') || 'none'}.`
-            : x === 'exercise' && inv.measured ? `Intensities measured: ${inv.measured.join(', ')}; anomalies marked: ${Object.values(inv.anom || {}).filter(Boolean).length}.`
-            : x === 'yeast' && keys.length ? `Temperatures recorded: ${keys.join(', ')} °C.`
-            : x === 'debt' && inv.runs ? `Sessions run: ${inv.runs.join(', ')}.`
-            : x === 'volumes' && inv.steps ? `Trace steps recorded: ${inv.steps.length} of 3.`
-            : x === 'exchange' && keys.length ? `Cube sizes compared: ${keys.join(', ')} cm.` : '';
+          const data = x === 'transmission' && keys.length ? `Contacts per day tested: ${keys.join(', ')}.`
+            : x === 'response' && (inv.match || inv.nomatch) ? `Runs: ${[inv.match && 'matching antigen', inv.nomatch && 'different antigen'].filter(Boolean).join(', ')}.`
+            : x === 'coverage' && keys.length ? `Coverage tested: ${keys.join(', ')} %.`
+            : x === 'resistance' && (inv.withAb || inv.withoutAb) ? `Runs: ${[inv.withAb && 'with antibiotic', inv.withoutAb && 'without antibiotic'].filter(Boolean).join(', ')}.`
+            : x === 'trial' && keys.length ? `Designs run: ${keys.join(', ')}.` : '';
           return h('div', { class: 'card', style: { marginBottom: '10px' } },
             h('h3', {}, INV_NAMES[x], invDone(store.data, x) ? ' ✓' : ''), ex.investigations.includes(x) ? null : h('p', { class: 'small muted' }, 'Optional in this expedition.'),
             inv.prediction != null || INVESTIGATIONS.includes(x) ? h('p', { class: 'small' }, h('strong', {}, 'Prediction: '), inv.prediction || h('span', { class: 'muted' }, 'not written yet')) : null,
@@ -218,9 +216,9 @@ export function openJournal(app, startTab = 'observations') {
       const done = items.filter(x => store.data.answers[x.q.id]?.done).length;
       return h('div', {}, h('p', { class: 'muted' }, `${done} of ${items.length} calculations completed. Answers in any equivalent form are accepted (e.g. 0.005, 5 × 10^-3, 5e-3), with sensible rounding. Show your working: after two attempts a worked solution appears.`),
         h('div', { class: 'card formula' }, h('h3', {}, 'Key formulae'), h('ul', { class: 'small' },
-          h('li', {}, 'volume of air breathed per minute = breathing rate × volume of each breath (tidal volume)'), h('li', {}, '% change = (final − initial) ÷ initial × 100 (negative for a decrease)'),
-          h('li', {}, 'rate = amount ÷ time (e.g. cm³ of CO₂ per minute)'), h('li', {}, 'mean = total ÷ number of values (leave out anomalies)'),
-          h('li', {}, 'surface area to volume ratio = surface area ÷ volume'), h('li', {}, 'oxygen debt = total extra oxygen taken in during recovery'))),
+          h('li', {}, 'number of bacteria = starting number × 2ⁿ (n = number of divisions)'), h('li', {}, 'number of divisions = time ÷ mean division time'),
+          h('li', {}, 'percentage = part ÷ whole × 100'), h('li', {}, '% change = (final − initial) ÷ initial × 100 (negative for a decrease)'),
+          h('li', {}, 'mean = total ÷ number of values (leave out anomalies)'), h('li', {}, 'rate = change ÷ time (e.g. antibody units per day)'))),
         ...items.map(({ q, src }) => h('div', {}, h('p', { class: 'small muted', style: { margin: '10px 0 0' } }, src), renderQuestion(q, store, {}))));
     },
     exam() {
@@ -263,18 +261,19 @@ export function openJournal(app, startTab = 'observations') {
               h('tbody', {}, ['AO1', 'AO2', 'AO3'].map(k => { const r = ao[k]; return h('tr', {}, h('td', {}, k), h('td', {}, `${r.auto} / ${r.autoMax}`), h('td', {}, `${r.self} / ${r.selfMax}`), h('td', {}, `${r.auto + r.self} / ${r.autoMax + r.selfMax}`)); }))),
             h('p', { class: 'small muted' }, 'Answered questions only. Automatic = marked by the app; self-assessed = your own mark against the mark scheme (ask your teacher to check).'))),
         h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, 'Final expedition summary'), h('p', {}, SUMMARY_PROMPT),
-          textBox(store, 'observations', 'summary', 7, 'Start with the route air takes into the lungs…'),
+          textBox(store, 'observations', 'summary', 7, 'Start with what a pathogen is…'),
           h('details', { class: 'more' }, h('summary', {}, 'Check your summary against the key points'),
             h('ul', { class: 'small' },
-              h('li', {}, 'Air passes through the nose or mouth, trachea, bronchi and bronchioles to the alveoli. The lungs are in the thorax, protected by the ribs and separated from the abdomen by the diaphragm.'),
-              h('li', {}, '(KS3) Breathing in: the diaphragm contracts and flattens and the intercostal muscles move the ribs up and out, so the volume of the thorax increases, the pressure inside falls and air is pushed in. Breathing out reverses this.'),
-              h('li', {}, 'Breathing (ventilation) moves air; gas exchange is diffusion of oxygen and carbon dioxide in the alveoli; respiration is a chemical reaction that transfers energy in every living cell.'),
-              h('li', {}, 'Alveoli are adapted for gas exchange: a very large surface area, thin walls (a short diffusion distance), a moist lining, a good blood supply and ventilation that keep the concentration gradients steep.'),
-              h('li', {}, 'Oxygen is carried by haemoglobin in red blood cells; the heart pumps blood in a double circulation. Carbon dioxide is carried back to the lungs mainly in the plasma.'),
-              h('li', {}, 'Aerobic respiration: glucose + oxygen → carbon dioxide + water (C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O). It is exothermic and transfers more energy than anaerobic respiration.'),
-              h('li', {}, 'Anaerobic respiration in muscle: glucose → lactic acid. In yeast and plant cells: glucose → ethanol + carbon dioxide (fermentation, used in bread and alcoholic drinks).'),
-              h('li', {}, 'During exercise heart rate, breathing rate and breath volume increase to supply more oxygenated blood to the muscles. Muscles that work hard for long can become fatigued.'),
-              h('li', {}, '(HT) Lactic acid builds up, creating an oxygen debt. Blood carries lactic acid to the liver, where it is converted back into glucose. The oxygen debt is the extra oxygen needed after exercise to react with the accumulated lactic acid.')))),
+              h('li', {}, 'Pathogens are microorganisms that cause infectious disease: bacteria, viruses, protists and fungi. They may infect plants or animals and are spread by direct contact, by water or by air.'),
+              h('li', {}, 'Bacteria and viruses reproduce rapidly in the body. Bacteria may produce toxins that damage tissues; viruses live and reproduce inside cells, causing cell damage.'),
+              h('li', {}, 'Examples: measles and HIV (viruses); TMV (virus, plants); Salmonella and gonorrhoea (bacteria); rose black spot (fungus); malaria (protist, spread by mosquitoes).'),
+              h('li', {}, 'Non-specific defences: skin; the nose; the trachea and bronchi (mucus and cilia); the stomach (hydrochloric acid).'),
+              h('li', {}, 'White blood cells: phagocytosis, producing antibodies and producing antitoxins. Antibodies are specific to one antigen.'),
+              h('li', {}, 'Vaccination introduces small quantities of dead or inactive pathogen, stimulating white blood cells to produce antibodies. A later infection is met by a fast, large antibody response. Vaccinating a large proportion of a population reduces spread (herd immunity).'),
+              h('li', {}, 'Antibiotics kill bacteria inside the body but do not affect viruses; painkillers treat symptoms only. Resistant strains emerge by natural selection, so antibiotics must be used appropriately.'),
+              h('li', {}, 'Drugs (digitalis from foxgloves, aspirin from willow, penicillin from Penicillium) are tested for toxicity, efficacy and dose: preclinical tests on cells, tissues and animals, then clinical trials on healthy volunteers and patients, often double blind with a placebo.'),
+              h('li', {}, '(HT) Monoclonal antibodies are made by fusing a mouse lymphocyte with a tumour cell to make a hybridoma, which is cloned. They are used in pregnancy tests, in laboratories, in research and to treat some cancers, but they caused more side effects than expected.'),
+              h('li', {}, '(Biology only) Plant disease is detected from signs such as stunted growth, spots, decay, growths, discolouration and pests; nitrate deficiency stunts growth and magnesium deficiency causes chlorosis. Plants defend themselves physically, chemically and mechanically.')))),
         h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, 'Export your journal'),
           h('p', { class: 'small' }, 'Create a report of your observations, predictions, investigations, answers, AO marks and badges. Print it, save it as PDF, or download it.'),
           h('div', { class: 'row' },

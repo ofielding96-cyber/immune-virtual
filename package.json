@@ -1,7 +1,7 @@
 {
-  "name": "respiratory-expedition",
-  "version": "1.1.1",
-  "description": "Respiratory Expedition: From Breath to ATP. Immersive 3D GCSE Biology virtual expedition covering AQA 8461 4.1.3.1, 4.2.2.2\u20134.2.2.3 and 4.4.2 (gas exchange, the breathing system and respiration), with a KS3 pathway. Three.js, no backend.",
+  "name": "immune-expedition",
+  "version": "1.0.0",
+  "description": "Immune Expedition: Defenders of the Body. Immersive 3D GCSE Biology virtual expedition covering AQA 8461 4.3 Infection and response (communicable disease, the immune system, vaccination, antibiotics and drug development, monoclonal antibodies, plant disease), with a KS3 pathway. Three.js, no backend.",
   "private": true,
   "type": "module",
   "scripts": {

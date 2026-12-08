@@ -513,9 +513,16 @@ html.high-contrast .muted, html.high-contrast .small.muted { color: #e4ecf3; }
 
 /* pathways */
 .path-pill { display: flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 600; margin: 0 0 8px; }
-.path-pill.o2 { color: #7fd4ff; } .path-pill.co2 { color: #ffb870; }
+.path-pill.bacterial { color: #b5d47e; } .path-pill.viral { color: #6fe0d0; }
 .path-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 5px; vertical-align: 0; }
-.path-dot.o2 { background: #4fc3f7; } .path-dot.co2 { background: #ffa94d; border-radius: 2px; }
+.path-dot.bacterial { background: #8fae5a; } .path-dot.viral { background: #3fb7a8; border-radius: 2px; }
+.sim-tag { font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #ffcf6e; border: 1px solid #ffcf6e66; border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 2px; }
+.casebook { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
+.case-card { background: var(--panel2, #ffffff0a); border: 1px solid #ffffff1f; border-radius: 10px; padding: 10px 12px; }
+.case-card h3 { margin: 0 0 4px; font-size: 1rem; }
+.case-card dl { margin: 6px 0 0; font-size: .88rem; } .case-card dt { font-weight: 700; margin-top: 6px; } .case-card dd { margin: 2px 0 0; }
+.case-card .tag { font-weight: 700; }
+.preg-strip { margin: 10px 0; color: inherit; } .preg-strip svg { width: 100%; height: auto; max-height: 180px; }
 .map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .map-cp { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .map-cp h3 { margin: 0 0 6px; font-size: .95rem; }

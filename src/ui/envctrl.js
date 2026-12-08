@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { h } from './dom.js';
-import { setParticleFocus, getParticleFocus, particleIds } from '../world/kit.js';
-import { hbSaturation, bloodGas, INTENSITIES } from '../sim/respiration.js';
 
 /**
  * The controls panel for the current environment (#env-ctrl, bottom right). Rebuilt when the environment or stop
- * changes; live read-outs are refreshed by update(). Every number shown comes from the shared model (sim/respiration.js).
+ * changes; live read-outs are refreshed by update(). Simulated numbers come from the shared model (sim/infection.js).
  */
 export class EnvControls {
   constructor(app) {
@@ -26,18 +24,6 @@ export class EnvControls {
     // progressive disclosure: explanatory notes go into a "Why?" section so the controls panel stays short
     const notes = [...body.querySelectorAll(':scope > p.muted')];
     if (notes.length) body.append(h('details', { class: 'ec-why' }, h('summary', {}, 'About this model'), ...notes));
-    // V1.1: isolate one substance's particles (the others fade). Offered wherever the scene has particles.
-    const ids = env.group ? particleIds(env.group) : [];
-    const NAMES = { o2: 'Oxygen', co2: 'Carbon dioxide', n2: 'Nitrogen', glucose: 'Glucose', water: 'Water', lactic: 'Lactic acid', ethanol: 'Ethanol', pyruvate: 'Pyruvate', atp: 'ATP', rbc: 'Red blood cells' };
-    const list = Object.keys(NAMES).filter(k => ids.includes(k));
-    if (list.length > 1) {
-      if (getParticleFocus() && !list.includes(getParticleFocus())) setParticleFocus(null);
-      const sel = h('select', { id: 'ec-isolate', 'aria-label': 'Highlight one substance’s particles' }, h('option', { value: '' }, 'All particles'), ...list.map(k => h('option', { value: k }, NAMES[k] + ' only')));
-      sel.value = getParticleFocus() || '';
-      sel.addEventListener('change', () => setParticleFocus(sel.value || null));
-      body.prepend(h('label', { class: 'ec-row ec-iso small' }, h('span', { class: 'ec-lbl' }, 'Highlight'), sel));
-    }
-    // the O₂ ⇄ CO₂ switch is in the navigation bar and the checkpoint panel; it is not repeated here
     el.hidden = !body.childNodes.length;
   }
   update() { if (this.live) this.live(); }
@@ -57,103 +43,96 @@ export class EnvControls {
   status() { return h('p', { class: 'small ec-stats', role: 'status', 'aria-live': 'polite' }); }
   tool(label, name) { return h('button', { class: 'btn small', onclick: () => this.app.openTool(name) }, label); }
 
+  // ---------------- shared rows
+  labels(env) { return this.check('Show labels', env.params.labels !== false, (v) => env.set('labels', v)); }
+  play(env, label = 'Animation playing') { return this.check(label, env.params.play !== false, (v) => env.set('play', v)); }
+
   // ---------------- environments
-  torso(env, body, stopId) {
-    const nav = this.app.nav, mech = stopId.startsWith('m_');
-    const look = (v) => nav.fadeTo(() => { nav.pos.copy(v.pos); nav.setLook(v.look.clone().sub(nav.pos)); nav.applyCamera(); });
-    body.append(this.seg('View', [['front', 'Front'], ['side', 'Side'], ['back', 'Back']], 'front', (v) => v === 'front' ? nav.resetPosition() : look(env.views[v])));
-    body.append(this.seg('Show', [['all', 'Whole body'], ['respiratory', 'Lungs and heart'], ['airways', 'Airway tree'], ['mechanics', 'Breathing muscles']], env.params.view || 'all', (v) => env.set('view', v)));
-    if (!mech) { body.append(h('p', { class: 'small muted' }, 'Illustrative model. The lungs gently move with each breath; Checkpoint 2 shows the breathing movements exaggerated.')); return; }
-    body.append(this.seg('Breathing', [['quiet', 'At rest'], ['exercise', 'Exercise']], env.params.breath, (v) => env.set('breath', v)));
-    const sl = this.slider('Breath (0 % = fully out, 100 % = fully in)', 0, 1, 0.01, env.params.hold ?? 0, v => `${Math.round(v * 100)} %`, (v) => env.set('hold', v));
-    sl.hidden = env.params.hold == null;
-    body.append(this.check('Control the breath myself', env.params.hold != null, (on) => { env.set('hold', on ? 0 : null); sl.hidden = !on; if (on) { const r = sl.querySelector('input'); r.value = 0; r.dispatchEvent(new Event('input')); } }), sl);
-    const st = this.status(); body.append(st,
-      h('p', { class: 'small muted' }, 'KS3 content (not examined at AQA GCSE). Air moves because the volume of the thorax changes, which changes the pressure: from higher to lower pressure. Quiet breathing out is passive. Movements exaggerated for clarity.'),
-      this.tool('Investigation: modelling ventilation', 'inv:ventilation'));
-    let lastHold = env.params.hold, tick = 0;
-    this.live = () => {
-      if (++tick % 6) return;
-      const hold = env.params.hold;
-      if (hold != null) {
-        const d = hold - (lastHold ?? hold); lastHold = hold;
-        // the muscle state always matches the position: any position above 0 % is held by contracted muscles
-        const musc = hold < 0.02 ? 'diaphragm and external intercostal muscles relaxed (end of a normal breath out)'
-          : `diaphragm and external intercostal muscles held CONTRACTED (diaphragm flattened, ribs raised)`;
-        st.textContent = Math.abs(d) < 0.002 ? `Held at ${Math.round(hold * 100)} %: ${musc}. The pressure inside equals the pressure outside, so no air moves.`
-          : d > 0 ? 'Muscles contracting → thorax getting BIGGER → pressure inside falls below atmospheric → air flows IN.'
-          : 'Muscles relaxing → thorax getting SMALLER → pressure inside rises above atmospheric → air flows OUT.';
-        return;
-      }
-      const s = env.ventState, v = env.vent; if (!s) return;
-      st.textContent = `${s.phase === 'in' ? 'Breathing IN – muscles contracting' : s.forced ? 'Breathing OUT – forced (internal intercostal and abdominal muscles contract)' : 'Breathing OUT – muscles relaxing (passive)'} · pressure in the lungs ${s.dP >= 0 ? '+' : '−'}${Math.abs(s.dP * 1000).toFixed(0)} Pa compared with outside · ${v.br} breaths/min, ${v.tv} dm³ per breath`;
-    };
+  body(env, body) {
+    body.append(this.check('Sneezing figure (droplet spread)', env.params.sneeze, (v) => env.set('sneeze', v)), this.labels(env),
+      h('p', { class: 'small muted' }, 'Illustrative. Microorganisms in the air are drawn as glowing specks, hugely enlarged. Non-specific defences (4.3.1.6): skin, nose hairs and mucus, the trachea and bronchi (mucus and cilia), and stomach acid.'));
   }
-  airways(env, body) {
-    body.append(h('p', { class: 'small' }, 'Trachea → bronchi → bronchioles → alveoli. The followed route ends in an alveolar duct; other small branches end in clusters of alveoli.'),
-      h('p', { class: 'small muted' }, `Illustrative: ${env.stats ? env.stats.generations : 10} generations of branching shown (real lungs have about 23). Air particles are enlarged symbols; most of the air is nitrogen.`));
+  skin(env, body) {
+    const st = this.status();
+    body.append(this.check('Cut in the skin', env.params.wound, (v) => env.set('wound', v)), this.check('Bacteria on the surface', env.params.entry, (v) => env.set('entry', v)), this.labels(env), st,
+      h('p', { class: 'small muted' }, 'Calibrated: 1 unit = 1 µm. The dead outer layer of skin and its oils form a barrier; skin also releases antimicrobial secretions. A cut opens a route straight into the tissue.'));
+    let tick = 0;
+    this.live = () => { if (++tick % 15) return; const n = env.inWound ? env.inWound() : null;
+      st.textContent = !env.params.wound ? 'Intact skin: bacteria stay on the surface.' : n == null ? 'The cut lets bacteria into the tissue.' : `Bacteria that have entered through the cut: ${n}`; };
   }
   epithelium(env, body) {
     const st = this.status();
     body.append(this.check('Cilia beating', env.params.cilia, (v) => env.set('cilia', v)), this.check('Cigarette smoke (tar)', env.params.smoke, (v) => env.set('smoke', v)), st,
-      h('p', { class: 'small muted' }, 'Cilia and mucus are examined in AQA 4.3.1.6 (non-specific defence). Mucus traps dust and pathogens; cilia move it up to the throat to be swallowed.'));
+      h('p', { class: 'small muted' }, 'The trachea and bronchi secrete mucus to trap pathogens; cilia move the mucus up to the throat, where it is swallowed (4.3.1.6).'));
     let last = '';
     this.live = () => { const k = `${env.params.cilia}${env.params.smoke}`; if (k === last) return; last = k;
-      st.textContent = !env.params.cilia ? 'Cilia stopped: the mucus and everything trapped in it stays in the airway.' : env.params.smoke ? 'Smoke: tar coats the lining, the cilia slow down and extra mucus builds up.' : 'Healthy: mucus moves towards the throat at a few millimetres per minute.'; };
+      st.textContent = !env.params.cilia ? 'Cilia stopped: mucus and trapped pathogens stay in the airway.' : env.params.smoke ? 'Smoke: tar coats the lining, the cilia slow down and mucus builds up.' : 'Healthy: mucus and trapped pathogens move up towards the throat.'; };
   }
-  alveoli(env, body, stopId) {
-    body.append(this.check('Cut the cluster open', env.params.cut, (v) => env.set('cut', v)),
-      this.check('Gas exchange happening', env.params.exchange, (v) => env.set('exchange', v)),
-      h('p', { class: 'small muted' }, 'Red blood cells turn from dark red to bright red as they pass the alveolus – most of the change happens in the first third of the capillary. Deoxygenated blood is dark red, never blue.'),
-      h('div', { class: 'btn-col' }, this.tool('Investigation: alveolar diffusion', 'inv:diffusion'), this.tool('Compare exchange surfaces', 'inv:exchange')));
+  pathlab(env, body) {
+    body.append(this.play(env), this.labels(env), this.tool('📖 Disease casebook', 'casebook'),
+      h('p', { class: 'small muted' }, 'Each model is magnified by a different amount: look at the card on each pedestal. Viruses are much smaller than bacteria.'));
   }
-  barrier(env, body) {
+  infection(env, body) {
     const st = this.status();
-    body.append(this.seg('Gas', [['o2', 'Oxygen'], ['co2', 'Carbon dioxide'], ['both', 'Both']], env.params.gas, (v) => env.set('gas', v)),
-      this.check('Concentration gradient maintained (blood flowing, breathing)', env.params.exchange !== false, (v) => env.set('exchange', v)),
-      h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => env.resetCounts() }, '↺ Reset the counters')), st,
-      h('p', { class: 'small muted' }, 'Each molecule moves at random. The counters show how many cross each way: the NET movement is down the concentration gradient. Diffusion is passive.'),
-      this.tool('Investigation: alveolar diffusion', 'inv:diffusion'));
+    body.append(this.play(env, 'Bacteria dividing'), this.check('Bacteria release toxins', env.params.toxins, (v) => env.set('toxins', v)), this.labels(env), st,
+      h('p', { class: 'small muted' }, 'Speeded up: one doubling every few seconds here stands for about 20 minutes in a real infection. Toxins damage tissues and make us feel ill.'),
+      this.tool('Investigation: how disease spreads', 'inv:transmission'));
     let tick = 0;
-    this.live = () => { if (++tick % 15) return; const c = env.counts();
-      st.textContent = `Crossed – oxygen: ${c.o2In} into the blood, ${c.o2Out} back (net ${c.o2In - c.o2Out}) · carbon dioxide: ${c.co2Out} out of the blood, ${c.co2In} back (net ${c.co2Out - c.co2In}) · haemoglobin sites filled ${Math.round(100 * c.bound / c.sites)} %`; };
+    this.live = () => { if (++tick % 10) return; const g = env.generation ? env.generation() : 0;
+      st.textContent = `Generation ${g}: ${g ? 2 ** g + ' bacteria' : '1 bacterium'} from one (shown up to 256)${env.params.toxins && g >= 4 ? ' · toxins released' : ''}`; };
   }
-  circulation(env, body) {
-    body.append(this.seg('Follow', [['o2', 'Oxygen (and glucose)'], ['co2', 'Carbon dioxide'], ['both', 'Both']], env.params.show, (v) => env.set('show', v)),
-      h('p', { class: 'small' }, 'Lungs → pulmonary vein → left atrium → left ventricle → aorta → arteries → muscle capillaries → veins → vena cava → right atrium → right ventricle → pulmonary artery → lungs.'),
-      h('p', { class: 'small muted' }, `Illustrative route, not to scale. Red blood cells are bright red after the lungs (≈ ${Math.round(hbSaturation(bloodGas(0).arterial.o2) * 100)} % loaded) and darker red after the muscle (≈ ${Math.round(hbSaturation(bloodGas(0).venous.o2) * 100)} %).`));
+  virus(env, body) {
+    body.append(this.play(env), this.labels(env),
+      h('p', { class: 'small muted' }, 'Viruses live and reproduce inside cells. The cell makes many copies of the virus; when they leave, the cell is damaged. Speeded up; far fewer copies shown than in reality.'));
   }
-  muscle(env, body) {
+  phago(env, body) {
+    const st = this.status(), stages = env.stages || [];
+    const sl = this.slider('Stage of phagocytosis', 0, 0.999, 0.001, env.params.stage || 0, v => (stages.filter(s => s.at <= v).pop() || stages[0] || { label: '' }).label.replace(/^\d+\s+/, ''), (v) => { env.set('stage', v); playCb.checked = false; });
+    const playRow = this.play(env, 'Play the sequence'), playCb = playRow.querySelector('input');
+    body.append(playRow, sl, this.check('Cut the phagocyte open', env.params.cut, (v) => env.set('cut', v)), this.labels(env), st,
+      h('p', { class: 'small muted' }, 'Phagocytosis is NON-SPECIFIC: a phagocyte engulfs many kinds of pathogen. Enzymes from lysosomes digest the pathogen inside a vesicle.'));
+    let last = '';
+    this.live = () => { const v = env.params.stage || 0, s = stages.filter(x => x.at <= v).pop(); const txt = s ? s.label : ''; if (txt === last) return; last = txt; st.textContent = txt;
+      const lv = sl.querySelector('.ec-val'); if (lv) lv.textContent = txt.replace(/^\d+\s+/, '');
+      if (env.params.play) { const r = sl.querySelector('input'); r.value = v; } };
+  }
+  lymph(env, body, stopId) {
+    body.append(this.play(env), this.labels(env),
+      h('p', { class: 'small muted' }, 'Only lymphocytes with antibodies that fit the antigen respond (specific). The graph uses SIMULATED data: the second response is faster, bigger and lasts longer.'),
+      stopId === 'ab_lymph' ? null : this.tool('Investigation: primary and secondary response', 'inv:response'),
+      stopId === 'va_memory' ? this.tool('Investigation: vaccination coverage', 'inv:coverage') : null);
+  }
+  antibody(env, body) {
     const st = this.status();
-    body.append(this.seg('Show', [['o2', 'Oxygen'], ['glucose', 'Glucose'], ['co2', 'Carbon dioxide'], ['all', 'All']], env.params.gas, (v) => env.set('gas', v)),
-      this.seg('Muscle', [['rest', 'At rest'], ['exercise', 'Exercising']], env.params.demand, (v) => env.set('demand', v)), st,
-      h('p', { class: 'small muted' }, 'Respiring muscle keeps oxygen and glucose low inside the fibre and carbon dioxide high, so they diffuse down their gradients. Exercise steepens the gradients.'));
+    body.append(this.check('Antibodies that fit antigen A', env.params.antiA, (v) => env.set('antiA', v)), this.check('Antibodies that fit antigen B', env.params.antiB, (v) => env.set('antiB', v)), this.play(env), this.labels(env), st,
+      h('p', { class: 'small muted' }, 'Each antibody is specific: its binding sites fit one antigen shape only. Molecules are simplified models (an antibody is about 12 nm across).'));
     let tick = 0;
-    this.live = () => { if (++tick % 15) return; const c = env.counts(), w = env.params.demand === 'exercise' ? INTENSITIES.moderate.w : 0, g = bloodGas(w);
-      st.textContent = `Into the fibre: oxygen ${c.o2In}, glucose ${c.glIn} · out: carbon dioxide ${c.co2Out} · blood leaving ≈ ${Math.round(hbSaturation(g.venous.o2) * 100)} % loaded with oxygen`; };
+    this.live = () => { if (++tick % 15 || !env.boundCount) return; st.textContent = `Antibodies bound: anti-A ${env.boundCount('A')} · anti-B ${env.boundCount('B')}`; };
   }
-  mito(env, body) {
-    body.append(this.check('Show ATP (Beyond GCSE)', env.params.atp, (v) => env.set('atp', v)),
-      this.check('Show inner-membrane detail (Beyond GCSE)', env.params.advanced, (v) => env.set('advanced', v)),
-      h('p', { class: 'small' }, 'Aerobic respiration: glucose + oxygen → carbon dioxide + water. The first stage happens in the cytoplasm; the rest in the mitochondrion.'),
-      h('p', { class: 'small muted' }, 'Molecules are symbols on schematic routes. Pyruvate and ATP are Beyond GCSE.'));
-  }
-  molecules(env, body) {
-    body.append(h('p', { class: 'small' }, 'C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O. Count the atoms of each colour: they are rearranged, not created or destroyed.'),
-      h('p', { class: 'small muted' }, 'Recognising the symbols C₆H₁₂O₆, O₂ and CO₂ is GCSE core (4.4.2.1); the balanced symbol equation is supporting context. Carbon is dark grey, oxygen red and hydrogen white.'));
-  }
-  anaerobic(env, body) {
-    body.append(this.seg('Rate', [['high', 'Fast'], ['low', 'Slow']], env.params.rate, (v) => env.set('rate', v)),
-      h('p', { class: 'small' }, 'Muscle: glucose → lactic acid. Yeast: glucose → ethanol + carbon dioxide. Both happen in the cytoplasm, and both transfer much less energy per glucose than aerobic respiration.'),
-      this.tool('Investigation: yeast fermentation', 'inv:yeast'));
-  }
-  lab(env, body) {
+  population(env, body) {
     const st = this.status();
-    body.append(this.seg('Activity', Object.values(INTENSITIES).map(x => [x.id, x.name]), env.params.intensity, (v) => env.set('intensity', v)), st,
-      h('p', { class: 'small muted' }, 'SIMULATED data for a fictional participant. Readings shown after a few minutes at each activity; “Recovery” is 3 minutes after vigorous exercise.'),
-      h('div', { class: 'btn-col' }, this.tool('Investigation: the effect of exercise', 'inv:exercise'), this.tool('Investigation: oxygen debt', 'inv:debt'), this.tool('Investigation: lung volumes', 'inv:volumes')));
-    let last = null;
-    this.live = () => { const r = env.reading; if (!r || r === last) return; last = r;
-      st.textContent = `Heart rate ${Math.round(r.hr)} beats/min · breathing rate ${Math.round(r.br)} /min · breath volume ${r.tv.toFixed(1)} dm³ · lactic acid ${r.lactate.toFixed(1)} mmol/dm³`; };
+    body.append(this.slider('Vaccination coverage', 0, 0.95, 0.05, env.params.coverage, v => `${Math.round(v * 100)} %`, (v) => env.set('coverage', v)),
+      h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => env.set('run', (env.params.run || 0) + 1) }, '↺ Run the outbreak again')), this.labels(env), st,
+      h('p', { class: 'small muted' }, 'SIMULATED town (260 people; fewer on the low-quality setting): white = can catch it, blue = vaccinated, red = infected, green = recovered. The vaccine is modelled as 90 % effective. Each run is random, so repeat it.'),
+      this.tool('Investigation: vaccination coverage', 'inv:coverage'));
+    let tick = 0;
+    this.live = () => { if (++tick % 15 || !env.stats) return; const s = env.stats();
+      st.textContent = `Coverage ${Math.round(s.coverage * 100)} % · people infected so far: ${s.infected} of ${s.n}${s.done ? ' (outbreak over)' : ''}`; };
+  }
+  medlab(env, body, stopId) {
+    body.append(this.play(env), this.labels(env),
+      stopId === 'md_resistance' ? this.tool('Investigation: antibiotic resistance', 'inv:resistance') : null,
+      stopId === 'md_trials' || stopId === 'md_discovery' ? this.tool('Investigation: designing a fair drug trial', 'inv:trial') : null,
+      h('p', { class: 'small muted' }, 'All results in this lab are SIMULATED. Antibiotics kill bacteria inside the body but cannot kill viruses; painkillers treat symptoms but do not kill pathogens.'));
+  }
+  mab(env, body, stopId) {
+    body.append(this.play(env), this.labels(env));
+    if (stopId === 'mb_preg') body.append(this.check('hCG in the urine (pregnant)', env.params.hcg, (v) => env.set('hcg', v)), this.tool('🧪 Run the pregnancy test model', 'pregtest'));
+    body.append(h('p', { class: 'small muted' }, 'Higher tier (4.3.2.2). Illustrative production line: cells hugely enlarged. Monoclonal antibodies are identical copies made by one clone of hybridoma cells.'));
+  }
+  plant(env, body, stopId) {
+    body.append(this.labels(env));
+    if (stopId === 'pt_defence') body.append(this.check('Touch the sensitive plant (mimosa)', env.params.touch, (v) => env.set('touch', v)));
+    body.append(h('p', { class: 'small muted' }, 'Biology only (4.3.3). Identify plant disease from stunted growth, spots, decay, growths, malformed stems or leaves, discolouration and pests; then use a gardening manual, a laboratory or testing kits.'));
   }
 }
