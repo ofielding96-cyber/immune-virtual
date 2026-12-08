@@ -183,6 +183,7 @@ export function buildAntibody(ctx) {
   });
   env.onSet.labels = (v) => labs.forEach(s => { s.visible = !!v; });
   // fast-forward: dev/test helper to show the state after some seconds of binding
+  env.boundCount = (kind) => abs.filter(a => a.kind === kind && a.state === 'bound').length;
   env.warm = (secs) => { for (let k = 0; k < secs * 30; k++) { env.update(1 / 30, k / 30); } };
   env.vps = {
     ab_bind: vp([0, 3.5, 19], [0, 1.5, 0]),

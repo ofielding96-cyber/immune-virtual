@@ -4,6 +4,16 @@ import { bioUniforms } from './materials.js';
 import { buildSkin } from './envs/skin.js';
 import { buildPhago } from './envs/phago.js';
 import { buildAntibody } from './envs/antibody.js';
+import { buildBody } from './envs/body.js';
+import { buildPathlab } from './envs/pathlab.js';
+import { buildInfection } from './envs/infection.js';
+import { buildVirus } from './envs/virus.js';
+import { buildLymph } from './envs/lymph.js';
+import { buildPopulation } from './envs/population.js';
+import { buildMedlab } from './envs/medlab.js';
+import { buildMab } from './envs/mab.js';
+import { buildPlant } from './envs/plant.js';
+import { buildEpithelium } from './envs/epithelium.js';
 import { setFlowCamera } from './kit.js';
 
 export const QUALITY = {
@@ -12,7 +22,7 @@ export const QUALITY = {
 };
 
 const BUILDERS = {
-  skin: buildSkin, phago: buildPhago, antibody: buildAntibody
+  body: buildBody, skin: buildSkin, epithelium: buildEpithelium, pathlab: buildPathlab, infection: buildInfection, virus: buildVirus, lymph: buildLymph, population: buildPopulation, medlab: buildMedlab, mab: buildMab, plant: buildPlant, phago: buildPhago, antibody: buildAntibody
 };
 export const ENV_IDS = Object.keys(BUILDERS);
 // distance (world units) within which hotspot markers are shown, per environment (an env may also set env.hsRange)
