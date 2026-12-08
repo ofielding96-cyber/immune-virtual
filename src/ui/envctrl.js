@@ -58,8 +58,9 @@ export class EnvControls {
     body.append(this.check('Cut in the skin', env.params.wound, (v) => env.set('wound', v)), this.check('Bacteria on the surface', env.params.entry, (v) => env.set('entry', v)), this.labels(env), st,
       h('p', { class: 'small muted' }, 'Calibrated: 1 unit = 1 µm. The dead outer layer of skin and its oils form a barrier; skin also releases antimicrobial secretions. A cut opens a route straight into the tissue.'));
     let tick = 0;
-    this.live = () => { if (++tick % 15) return; const n = env.inWound ? env.inWound() : null;
-      st.textContent = !env.params.wound ? 'Intact skin: bacteria stay on the surface.' : n == null ? 'The cut lets bacteria into the tissue.' : `Bacteria that have entered through the cut: ${n}`; };
+    this.live = () => { if (++tick % 15) return;
+      st.textContent = !env.params.wound ? 'Intact skin: bacteria stay on the dead outer layer and cannot get in.'
+        : !env.params.entry ? 'A cut, but no bacteria on the surface yet.' : 'The cut breaks the barrier: bacteria from the surface fall into the living tissue below.'; };
   }
   epithelium(env, body) {
     const st = this.status();

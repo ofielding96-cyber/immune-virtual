@@ -9,7 +9,10 @@
     "watch": "esbuild src/main.js --bundle --format=iife --sourcemap --target=es2019 --outfile=dist/app.js --watch",
     "serve": "node scripts/serve.mjs",
     "test": "node tests/run.mjs",
-    "dev": "esbuild tests/dev/dev.js --bundle --format=iife --outfile=tests/dev/dev.bundle.js"
+    "dev": "esbuild tests/dev/dev.js --bundle --format=iife --outfile=tests/dev/dev.bundle.js",
+    "docs": "node scripts/gen-docs.mjs",
+    "test:browser": "node tests/browser/smoke.mjs && node tests/browser/functional.mjs",
+    "zip": "rm -f immune-expedition-pages.zip && zip -qr immune-expedition-pages.zip index.html css dist/app.js README.md CHANGELOG.md LICENSE docs"
   },
   "license": "MIT",
   "devDependencies": {
