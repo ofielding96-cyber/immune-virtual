@@ -29,14 +29,17 @@ export const ENV_IDS = Object.keys(BUILDERS);
 const HS_RANGE = {};
 
 /**
- * Holds the environments. Only the current one is in the scene; others are built on first
- * visit (so loading is quick on school laptops) and cached.
+ * Holds the environments. Only the current one is visible; others are built on first visit (so loading is quick on
+ * school laptops) and cached. To keep GPU memory bounded on long expeditions, only the MAX_CACHED most recently entered
+ * environments are kept: older ones are removed and their GPU resources released (they are rebuilt if visited again).
+ * Shared materials and textures that are released are simply uploaded again by three.js the next time they are drawn.
  */
+const MAX_CACHED = 4;
 export class World {
   constructor(scene, camera, renderer, qualityName = 'high') {
     this.scene = scene; this.camera = camera; this.renderer = renderer; setFlowCamera(camera);
     this.qualityName = qualityName; this.q = QUALITY[qualityName].q;
-    this.envs = {}; this.current = null; this.bioPaused = false;
+    this.envs = {}; this.current = null; this.bioPaused = false; this.recent = [];
     this.glow = glowTexture(64);
     this.clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1000);
     renderer.localClippingEnabled = true;
@@ -73,11 +76,33 @@ export class World {
     if (this.current === env) return env;
     if (this.current) { this.current.group.visible = false; this.headlamp.distance = 40; this.headlamp.decay = 1.2; }
     env.group.visible = true; this.current = env;
+    this.recent = [id, ...this.recent.filter(x => x !== id)];
+    this.evict();
     this.scene.fog.color.setHex(env.fog.color); this.scene.fog.density = env.fog.density;
     this.scene.background.setHex(env.fog.color);
     this.headlamp.intensity = env.walk ? 0 : (env.headlamp ?? 0.6);
     if (env.onEnter) env.onEnter();
     return env;
+  }
+
+  /** release environments beyond the most recent MAX_CACHED (never the current one) */
+  evict() {
+    for (const id of Object.keys(this.envs)) {
+      const env = this.envs[id];
+      if (env === this.current) continue;
+      const rank = this.recent.indexOf(id);
+      if (rank >= 0 && rank < MAX_CACHED) continue;
+      this.scene.remove(env.group);
+      const seen = new Set();
+      const free = (x) => { if (x && !seen.has(x) && x.dispose) { seen.add(x); x.dispose(); } };
+      env.group.traverse(o => {
+        free(o.geometry);
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        ms.forEach(m => { Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.glow) free(v); }); free(m); });
+      });
+      if (env.dispose) env.dispose();
+      delete this.envs[id];
+    }
   }
 
   /** identify what is under a screen point (NDC). Returns { id, point, object } or null */

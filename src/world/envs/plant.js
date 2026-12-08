@@ -49,7 +49,8 @@ export function buildPlant(ctx) {
   const leafG = new THREE.PlaneGeometry(1, 1); leafG.translate(0, 0.5, 0);
   const TEX = {};
   const texOf = (k) => TEX[k] || (TEX[k] = leafTex(k, k.length * 7));
-  const leafMat = (k) => new THREE.MeshStandardMaterial({ map: texOf(k), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.7 });
+  const LM = {}; // one material per leaf kind, shared by every leaf of that kind
+  const leafMat = (k) => LM[k] || (LM[k] = new THREE.MeshStandardMaterial({ map: texOf(k), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.7 }));
   /** a stylised plant: stem + alternate leaves; returns { g, leaves } */
   const plant = (x, z, { h = 0.8, n = 14, leaf = 'healthy', oldLeaf = null, size = 0.24, pick, fruit = null, flower = null, droop = 0 }) => {
     const g = new THREE.Group(); g.position.set(x, 0.2, z); G.add(g);

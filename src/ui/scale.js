@@ -243,7 +243,7 @@ export function openInspector(app, preset = ['phagocyte', 'bacterium', 'virus'])
       fit.position.x = (i - (n - 1) / 2) * 2.6;
       group.add(fit);
       if (obj.userData.update) updaters.push(obj.userData.update);
-      const tiny = mode === 'relative' && sp.um / maxUm < 0.01;
+      const tiny = mode === 'relative' && sp.um / maxUm < 0.03;
       const top = false;
       viewer.addLabel(`${sp.name} · ${fmtLen(sp.um)}${tiny ? ' (too small to see at this scale)' : ''}`, fit, V(0, mode === 'equal' ? (top ? 0.2 : 1.25) : Math.max(0.15, sp.um / maxUm * 1.1), top ? -1.1 : 0), { lead: [0, -24] });
     });

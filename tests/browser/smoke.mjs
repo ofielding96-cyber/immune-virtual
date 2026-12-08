@@ -31,9 +31,21 @@ for (let i = 0; i < n; i++) {
   await page.waitForFunction((i) => { const a = window.__expedition; return a.currentStop === i && !a.transitioning && !a.flying; }, i, { timeout: 25000 }).catch(() => errors.push('timeout travelling to stop ' + i));
   await page.waitForTimeout(600);
   const id = await page.evaluate(() => window.__expedition.currentStopDef().id);
-  timings.push([id, Date.now() - t0]);
+  const perf = await page.evaluate(async () => { const r = window.__expedition.renderer; const ts = []; let last = performance.now();
+    await new Promise(res => { let n = 0; const f = () => { const t = performance.now(); ts.push(t - last); last = t; if (++n < 30) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+    ts.sort((a, b) => a - b); return { calls: r.info.render.calls, tris: r.info.render.triangles, geos: r.info.memory.geometries, tex: r.info.memory.textures, ms: +ts[15].toFixed(1) }; });
+  timings.push([id, Date.now() - t0, perf]);
   if (shots) await page.screenshot({ path: path.join(out, `stop_${String(i).padStart(2, '0')}_${id}.png`) });
 }
+// revisit scenes that have been released from the cache: they must rebuild cleanly
+for (const i of [0, 5, 10]) {
+  await page.evaluate((i) => window.__expedition.travelTo(i), i);
+  await page.waitForFunction((i) => { const a = window.__expedition; return a.currentStop === i && !a.transitioning && !a.flying; }, i, { timeout: 25000 }).catch(() => errors.push('timeout revisiting stop ' + i));
+  await page.waitForTimeout(600);
+  if (shots) await page.screenshot({ path: path.join(out, `revisit_${i}.png`) });
+}
+const cached = await page.evaluate(() => Object.keys(window.__expedition.world.envs).length);
+if (cached > 5) errors.push('environment cache not bounded: ' + cached);
 for (const tool of ['casebook', 'pregtest', 'inv:transmission', 'inv:response', 'inv:coverage', 'inv:resistance', 'inv:trial']) {
   await page.evaluate((t) => window.__expedition.openTool(t), tool);
   await page.waitForTimeout(500);
@@ -41,6 +53,7 @@ for (const tool of ['casebook', 'pregtest', 'inv:transmission', 'inv:response', 
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 }
 console.log(JSON.stringify({ stops: timings.length, errors }, null, 1));
-console.log(timings.map(([id, ms]) => `${id} ${ms}ms`).join(' · '));
+console.log(timings.map(([id, ms, p]) => `${id}\t${ms}\t${p.calls}\t${p.tris}\t${p.geos}\t${p.tex}\t${p.ms}`).join('\n'));
+fs.writeFileSync(path.join(out, 'perf.json'), JSON.stringify(timings, null, 1));
 await browser.close(); srv.close();
 process.exit(errors.length ? 1 : 0);

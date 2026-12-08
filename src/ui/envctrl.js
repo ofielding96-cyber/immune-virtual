@@ -17,6 +17,7 @@ export class EnvControls {
     const B = this[env.id];
     if (!B) { el.hidden = true; return; }
     const body = h('div', { class: 'ec-body', id: 'ec-body' });
+    const append = body.append.bind(body); body.append = (...c) => append(...c.flat().filter(x => x != null && x !== false));
     const tg = h('button', { class: 'icon-btn', 'aria-expanded': String(!this.collapsed), 'aria-controls': 'ec-body', title: 'Show or hide the controls', onclick: () => { this.collapsed = !this.collapsed; el.classList.toggle('collapsed', this.collapsed); tg.setAttribute('aria-expanded', String(!this.collapsed)); tg.textContent = this.collapsed ? '+' : '–'; } }, this.collapsed ? '+' : '–');
     el.append(h('div', { class: 'panel-head' }, h('h3', {}, 'Controls'), tg), body);
     el.classList.toggle('collapsed', this.collapsed);
